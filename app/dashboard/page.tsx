@@ -31,6 +31,11 @@ import { PeriodFilter } from "@/components/period-filter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
+import {
+  extractInvestmentType,
+  getCategoryIcon,
+  isInvestmentCategory,
+} from "@/lib/constants";
 import { cn, parseLocalDate } from "@/lib/utils";
 import {
   defaultPeriod,
@@ -202,6 +207,41 @@ export default function DashboardPage() {
       .sort((a, b) => a.key.localeCompare(b.key))
       .slice(-6);
   }, [transacoes]);
+
+  // Investimentos separados por tipo (CDB, Tesouro Direto, Ações, FII, etc.)
+  const dadosInvestimentos = useMemo(() => {
+    const map = new Map<
+      string,
+      { typeName: string; category: string; aportes: number; resgates: number }
+    >();
+    let totalAportes = 0;
+    let totalResgates = 0;
+
+    for (const t of transacoesDoPeriodo) {
+      if (!isInvestmentCategory(t.category)) continue;
+      const typeName = extractInvestmentType(t.category) || "Geral";
+      const entry = map.get(typeName) ?? {
+        typeName,
+        category: t.category,
+        aportes: 0,
+        resgates: 0,
+      };
+      const val = Number(t.amount);
+      if (t.type === "expense") {
+        entry.aportes += val;
+        totalAportes += val;
+      } else {
+        entry.resgates += val;
+        totalResgates += val;
+      }
+      map.set(typeName, entry);
+    }
+
+    const items = Array.from(map.values()).sort(
+      (a, b) => b.aportes + b.resgates - (a.aportes + a.resgates)
+    );
+    return { items, totalAportes, totalResgates };
+  }, [transacoesDoPeriodo]);
 
   if (isLoading) {
     return (
@@ -573,6 +613,81 @@ export default function DashboardPage() {
                     />
                   </BarChart>
                 </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+
+          {/* INVESTIMENTOS POR TIPO */}
+          {dadosInvestimentos.items.length > 0 && (
+            <div className="surface-card rounded-2xl p-5 md:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-primary" />
+                  <h2 className="text-base font-semibold text-foreground">
+                    Investimentos por tipo
+                  </h2>
+                </div>
+                <div className="flex items-center gap-3 text-xs tabular-nums">
+                  <span className="text-muted-foreground">
+                    Aportado:{" "}
+                    <strong className="text-foreground">
+                      {formatCurrency(dadosInvestimentos.totalAportes)}
+                    </strong>
+                  </span>
+                  {dadosInvestimentos.totalResgates > 0 && (
+                    <span className="text-muted-foreground">
+                      Resgatado:{" "}
+                      <strong className="text-income">
+                        {formatCurrency(dadosInvestimentos.totalResgates)}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {dadosInvestimentos.items.map((item, idx) => {
+                  const pct =
+                    dadosInvestimentos.totalAportes > 0
+                      ? (item.aportes / dadosInvestimentos.totalAportes) * 100
+                      : 0;
+                  return (
+                    <div
+                      key={item.typeName}
+                      className="rounded-xl border border-border/70 bg-muted/30 p-3.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary [&_svg]:h-3.5 [&_svg]:w-3.5">
+                            {getCategoryIcon(item.category)}
+                          </span>
+                          {item.typeName}
+                        </span>
+                        <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                          {pct.toFixed(0)}%
+                        </span>
+                      </div>
+                      <p className="text-base font-bold tabular-nums text-foreground">
+                        {formatCurrency(item.aportes)}
+                      </p>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{
+                            width: `${Math.max(item.aportes > 0 ? 6 : 0, pct)}%`,
+                            backgroundColor:
+                              CHART_COLORS[idx % CHART_COLORS.length],
+                          }}
+                        />
+                      </div>
+                      {item.resgates > 0 && (
+                        <p className="text-[11px] font-medium text-income tabular-nums">
+                          +{formatCurrency(item.resgates)} resgatado
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

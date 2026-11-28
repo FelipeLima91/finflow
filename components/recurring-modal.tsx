@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   Loader2,
-  MoreHorizontal,
   Plus,
   Repeat,
   Trash2,
@@ -19,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { CATEGORY_ICONS, categoriesForType } from "@/lib/constants";
+import { categoriesForType, getCategoryIcon } from "@/lib/constants";
 import { currentMonthKey, formatCurrency, monthLabel } from "@/lib/period";
 import { cn } from "@/lib/utils";
 import { RecurringTemplate, Transaction } from "@/types";
@@ -338,9 +337,7 @@ export function RecurringModal({
                             : "bg-muted text-muted-foreground"
                         )}
                       >
-                        {CATEGORY_ICONS[tpl.category] || (
-                          <MoreHorizontal className="h-4 w-4" />
-                        )}
+                        {getCategoryIcon(tpl.category)}
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-foreground">

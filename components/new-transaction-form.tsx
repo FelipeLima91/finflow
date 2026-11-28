@@ -8,13 +8,20 @@ import {
   ChevronsUpDown,
   Layers,
   Loader2,
-  MoreHorizontal,
   Plus,
   Repeat,
+  TrendingUp,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { CATEGORY_ICONS, categoriesForType } from "@/lib/constants";
+import {
+  CATEGORY_ICONS,
+  INVESTMENT_TYPES,
+  categoriesForType,
+  formatInvestmentCategory,
+  getCategoryIcon,
+  isInvestmentCategory,
+} from "@/lib/constants";
 import { addMonthsClamped, formatCurrency } from "@/lib/period";
 import { Button } from "@/components/ui/button";
 
@@ -49,9 +56,15 @@ const QUICK_EXPENSE_CATEGORIES = [
   "Alimentação",
   "Casa",
   "Transporte",
+  "Investimento",
 ];
 
-const QUICK_INCOME_CATEGORIES = ["Salário", "Freelance", "Reembolso"];
+const QUICK_INCOME_CATEGORIES = [
+  "Salário",
+  "Freelance",
+  "Reembolso",
+  "Investimento",
+];
 
 /** "YYYY-MM-DD" de hoje, em horário LOCAL (toISOString() converteria pra UTC). */
 function todayLocal(): string {
@@ -75,6 +88,12 @@ export function NewTransactionForm({
   const [date, setDate] = React.useState(todayLocal());
   const [installments, setInstallments] = React.useState(1);
   const [isRecurring, setIsRecurring] = React.useState(false);
+
+  // Campos específicos quando a categoria é Investimento
+  const [investmentType, setInvestmentType] = React.useState<string>("CDB");
+  const [customInvestmentType, setCustomInvestmentType] = React.useState("");
+  const [investmentAsset, setInvestmentAsset] = React.useState("");
+
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [justSaved, setJustSaved] = React.useState(false);
 
@@ -83,6 +102,12 @@ export function NewTransactionForm({
   );
   const quickChips =
     type === "entrada" ? QUICK_INCOME_CATEGORIES : QUICK_EXPENSE_CATEGORIES;
+
+  const isInvestment = isInvestmentCategory(category);
+  const resolvedInvestmentType =
+    investmentType === "Outro"
+      ? customInvestmentType.trim()
+      : investmentType.trim();
 
   const handleTypeChange = (next: "entrada" | "saida") => {
     setType(next);
@@ -121,10 +146,25 @@ export function NewTransactionForm({
       ? Math.round((numericAmount / installments) * 100) / 100
       : numericAmount;
 
+  const hasValidDescription = isInvestment
+    ? Boolean(
+        description.trim() ||
+          investmentAsset.trim() ||
+          resolvedInvestmentType
+      )
+    : Boolean(description.trim());
+
+  const isInvestmentTypeValid =
+    !isInvestment ||
+    investmentType !== "Outro" ||
+    Boolean(customInvestmentType.trim());
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (!description.trim() || !amount || !category) return;
+    if (!hasValidDescription || !amount || !category || !isInvestmentTypeValid) {
+      return;
+    }
 
     setIsSubmitting(true);
 
@@ -135,9 +175,27 @@ export function NewTransactionForm({
     const localDate = `${date}T${time}`;
     const dbType = type === "entrada" ? "income" : "expense";
 
+    const finalCategory = isInvestment
+      ? formatInvestmentCategory(resolvedInvestmentType)
+      : category;
+
+    let finalDescription = description.trim();
+    if (isInvestment) {
+      const asset = investmentAsset.trim();
+      if (finalDescription && asset && finalDescription.toLowerCase() !== asset.toLowerCase()) {
+        finalDescription = `${finalDescription} — ${asset}`;
+      } else if (!finalDescription && asset) {
+        finalDescription = asset;
+      } else if (!finalDescription) {
+        finalDescription =
+          dbType === "income"
+            ? `Resgate ${resolvedInvestmentType || "Investimento"}`
+            : `Aporte ${resolvedInvestmentType || "Investimento"}`;
+      }
+    }
+
     try {
       if (installments > 1 && dbType === "expense" && onSaveMany) {
-        // Distribui eventuais centavos de arredondamento na 1ª parcela
         const baseParcel = Math.floor((numericAmount / installments) * 100) / 100;
         const remainder =
           Math.round((numericAmount - baseParcel * installments) * 100) / 100;
@@ -145,10 +203,10 @@ export function NewTransactionForm({
         const items: Omit<Transaction, "id">[] = Array.from(
           { length: installments },
           (_, i) => ({
-            description: `${description.trim()} (${i + 1}/${installments})`,
+            description: `${finalDescription} (${i + 1}/${installments})`,
             amount:
               i === 0 ? Number((baseParcel + remainder).toFixed(2)) : baseParcel,
-            category,
+            category: finalCategory,
             type: dbType,
             date: addMonthsClamped(localDate, i),
           })
@@ -156,9 +214,9 @@ export function NewTransactionForm({
         await onSaveMany(items);
       } else {
         await onSave({
-          description: description.trim(),
+          description: finalDescription,
           amount: numericAmount,
-          category,
+          category: finalCategory,
           type: dbType,
           date: localDate,
         });
@@ -166,9 +224,9 @@ export function NewTransactionForm({
         if (isRecurring && onSaveRecurring) {
           const day = Number(date.split("-")[2]) || 5;
           await onSaveRecurring({
-            description: description.trim(),
+            description: finalDescription,
             amount: numericAmount,
-            category,
+            category: finalCategory,
             type: dbType,
             day_of_month: day,
           });
@@ -183,6 +241,9 @@ export function NewTransactionForm({
       setDate(todayLocal());
       setInstallments(1);
       setIsRecurring(false);
+      setInvestmentType("CDB");
+      setCustomInvestmentType("");
+      setInvestmentAsset("");
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 2200);
     } finally {
@@ -278,11 +339,17 @@ export function NewTransactionForm({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-1">
-            <Label htmlFor="descricao">Descrição</Label>
+            <Label htmlFor="descricao">
+              Descrição{isInvestment ? " (opcional)" : ""}
+            </Label>
             <Input
               id="descricao"
               placeholder={
-                type === "saida" ? "Ex: Mercado, Luz..." : "Ex: Salário..."
+                isInvestment
+                  ? "Ex: Aporte mensal..."
+                  : type === "saida"
+                  ? "Ex: Mercado, Luz..."
+                  : "Ex: Salário..."
               }
               value={description || ""}
               onChange={(e) => setDescription(e.target.value)}
@@ -344,9 +411,7 @@ export function NewTransactionForm({
                   {category ? (
                     <>
                       <span className="text-muted-foreground">
-                        {CATEGORY_ICONS[category] || (
-                          <MoreHorizontal className="h-4 w-4" />
-                        )}
+                        {getCategoryIcon(category)}
                       </span>
                       <span className="truncate font-medium text-foreground">
                         {category}
@@ -402,9 +467,7 @@ export function NewTransactionForm({
                         }}
                       >
                         <span className="mr-2 text-muted-foreground">
-                          {CATEGORY_ICONS[item] || (
-                            <MoreHorizontal className="h-4 w-4" />
-                          )}
+                          {getCategoryIcon(item)}
                         </span>
                         <span className="flex-1 truncate">{item}</span>
                         <Check
@@ -421,6 +484,75 @@ export function NewTransactionForm({
             </PopoverContent>
           </Popover>
         </div>
+
+        {/* Sub-painel dedicado quando a categoria é Investimento */}
+        {isInvestment && (
+          <div className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-3.5 animate-in fade-in">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+              <TrendingUp className="h-3.5 w-3.5" />
+              <span>Tipo de investimento</span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {[...INVESTMENT_TYPES, "Outro"].map((item) => {
+                const active = investmentType === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setInvestmentType(item)}
+                    className={cn(
+                      "rounded-full border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
+                      active
+                        ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {item}
+                  </button>
+                );
+              })}
+            </div>
+
+            {investmentType === "Outro" && (
+              <div className="space-y-1">
+                <Label htmlFor="custom-inv-type" className="text-xs">
+                  Qual tipo de investimento?
+                </Label>
+                <Input
+                  id="custom-inv-type"
+                  placeholder="Ex: LCI/LCA, Cripto, Poupança, Debênture..."
+                  value={customInvestmentType}
+                  onChange={(e) => setCustomInvestmentType(e.target.value)}
+                  className="h-9 bg-card text-sm"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <Label htmlFor="inv-asset" className="text-xs">
+                Ativo / Instituição (para preencher)
+              </Label>
+              <Input
+                id="inv-asset"
+                placeholder={
+                  investmentType === "CDB"
+                    ? "Ex: CDB Inter 110% CDI, Nubank..."
+                    : investmentType === "Tesouro Direto"
+                    ? "Ex: Tesouro Selic 2029, IPCA+ 2035..."
+                    : investmentType === "Ações"
+                    ? "Ex: ITUB4, PETR4, WEGE3..."
+                    : investmentType === "FII"
+                    ? "Ex: MXRF11, HGLG11, XPML11..."
+                    : "Ex: Bitcoin, LCI Banco do Brasil..."
+                }
+                value={investmentAsset}
+                onChange={(e) => setInvestmentAsset(e.target.value)}
+                className="h-9 bg-card text-sm"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Opções extras: Parcelamento (saída) e Fixa mensal */}
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -469,7 +601,13 @@ export function NewTransactionForm({
         <Button
           type="submit"
           size="lg"
-          disabled={isSubmitting || !description.trim() || !amount || !category}
+          disabled={
+            isSubmitting ||
+            !hasValidDescription ||
+            !amount ||
+            !category ||
+            !isInvestmentTypeValid
+          }
           className="w-full"
         >
           {isSubmitting ? (

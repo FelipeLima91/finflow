@@ -3,12 +3,11 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
-  MoreHorizontal,
   PieChart as PieChartIcon,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
-import { EXPENSE_CATEGORIES, CATEGORY_ICONS } from "@/lib/constants";
+import { EXPENSE_CATEGORIES, getCategoryIcon } from "@/lib/constants";
 import { formatCurrency } from "@/lib/period";
 import { cn } from "@/lib/utils";
 import { CategoryBudget, Transaction } from "@/types";
@@ -168,9 +167,7 @@ export function CategoryBreakdown({
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="flex items-center gap-2 min-w-0 font-medium text-foreground">
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:h-3.5 [&_svg]:w-3.5">
-                        {CATEGORY_ICONS[item.name] || (
-                          <MoreHorizontal className="h-3.5 w-3.5" />
-                        )}
+                        {getCategoryIcon(item.name)}
                       </span>
                       <span className="truncate">{item.name}</span>
                       {isOver && (

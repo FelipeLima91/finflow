@@ -4,10 +4,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { CATEGORY_ICONS } from "@/lib/constants";
+import { getCategoryIcon } from "@/lib/constants";
 import { cn, parseLocalDate } from "@/lib/utils";
 import { Transaction } from "@/types";
-import { MoreHorizontal, Pencil, Receipt } from "lucide-react";
+import { Pencil, Receipt } from "lucide-react";
 import { AuthorBadge } from "./author-badge";
 
 interface TransactionTableProps {
@@ -71,9 +71,7 @@ export function TransactionTable({
                     : "bg-muted text-foreground/80 ring-1 ring-border/70"
                 )}
               >
-                {CATEGORY_ICONS[transaction.category] || (
-                  <MoreHorizontal className="h-4.5 w-4.5" />
-                )}
+                {getCategoryIcon(transaction.category)}
               </div>
 
               <div className="min-w-0 flex-1">

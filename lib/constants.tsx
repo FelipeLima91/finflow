@@ -19,8 +19,18 @@ import {
   Gift,
   RotateCcw,
   Tag,
+  Building2,
+  ShieldCheck,
+  CandlestickChart,
 } from "lucide-react";
 import React from "react";
+
+export const INVESTMENT_TYPES = [
+  "CDB",
+  "Tesouro Direto",
+  "Ações",
+  "FII",
+] as const;
 
 /**
  * Ícone de cada categoria. Mantém TODAS as categorias (entrada + saída) para
@@ -52,9 +62,33 @@ export const CATEGORY_ICONS: { [key: string]: React.ReactNode } = {
 
   // --- Fazem sentido nos dois ---
   Investimento: <TrendingUp className="h-4 w-4" />, // aporte (saída) ou resgate (entrada)
+  "Investimento · CDB": <Landmark className="h-4 w-4" />,
+  "Investimento · Tesouro Direto": <ShieldCheck className="h-4 w-4" />,
+  "Investimento · Ações": <CandlestickChart className="h-4 w-4" />,
+  "Investimento · FII": <Building2 className="h-4 w-4" />,
   Banco: <Landmark className="h-4 w-4" />, // tarifas (saída) ou juros (entrada)
   Outros: <MoreHorizontal className="h-4 w-4" />,
 };
+
+export function isInvestmentCategory(category: string): boolean {
+  return category === "Investimento" || category.startsWith("Investimento · ");
+}
+
+export function extractInvestmentType(category: string): string {
+  if (!category.startsWith("Investimento · ")) return "";
+  return category.slice("Investimento · ".length);
+}
+
+export function formatInvestmentCategory(investmentType?: string): string {
+  const trimmed = investmentType?.trim();
+  return trimmed ? `Investimento · ${trimmed}` : "Investimento";
+}
+
+export function getCategoryIcon(category: string): React.ReactNode {
+  if (CATEGORY_ICONS[category]) return CATEGORY_ICONS[category];
+  if (isInvestmentCategory(category)) return <TrendingUp className="h-4 w-4" />;
+  return <MoreHorizontal className="h-4 w-4" />;
+}
 
 /** Categorias oferecidas ao lançar uma SAÍDA. */
 export const EXPENSE_CATEGORIES = [
