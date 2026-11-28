@@ -162,7 +162,12 @@ export function NewTransactionForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (!hasValidDescription || !amount || !category || !isInvestmentTypeValid) {
+    if (
+      !hasValidDescription ||
+      numericAmount <= 0 ||
+      !category ||
+      !isInvestmentTypeValid
+    ) {
       return;
     }
 
@@ -604,7 +609,7 @@ export function NewTransactionForm({
           disabled={
             isSubmitting ||
             !hasValidDescription ||
-            !amount ||
+            numericAmount <= 0 ||
             !category ||
             !isInvestmentTypeValid
           }

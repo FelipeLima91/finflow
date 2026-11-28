@@ -79,6 +79,7 @@ Os scripts SQL ficam em [`supabase/`](supabase/) e devem ser colados no **SQL Ed
 | [`migrations/001_conta_conjunta.sql`](supabase/migrations/001_conta_conjunta.sql) | Cria `profiles`, `households`, `household_members`, migra a RLS e faz backfill | Uma vez, depois do schema |
 | [`migrations/002_adicionar_membro.sql`](supabase/migrations/002_adicionar_membro.sql) | Adiciona uma pessoa à conta conjunta | Toda vez que entrar alguém novo |
 | [`migrations/003_orcamentos_e_recorrencias.sql`](supabase/migrations/003_orcamentos_e_recorrencias.sql) | Cria `category_budgets`, `recurring_transactions` e habilita Realtime | Uma vez, para limites, fixas e tempo real |
+| [`migrations/004_seguranca_hardening.sql`](supabase/migrations/004_seguranca_hardening.sql) | Trava `user_id`/`household_id` em updates, valida valores positivos e limites de tamanho | Uma vez, para reforço de segurança |
 
 Os scripts são **idempotentes e aditivos** — podem rodar mais de uma vez sem apagar dados.
 

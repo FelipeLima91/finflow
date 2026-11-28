@@ -31,8 +31,15 @@ export const LocalTransactionService: TransactionService = {
     }
 
     const data = localStorage.getItem(LOCAL_STORAGE_KEY);
-    const list: Transaction[] = data ? JSON.parse(data) : [];
-    return list.sort((a, b) => b.date.localeCompare(a.date));
+    if (!data) return [];
+    try {
+      const parsed = JSON.parse(data);
+      const list: Transaction[] = Array.isArray(parsed) ? parsed : [];
+      return list.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    } catch {
+      localStorage.removeItem(LOCAL_STORAGE_KEY);
+      return [];
+    }
   },
 
   create: async (transaction) => {

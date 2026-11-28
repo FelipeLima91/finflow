@@ -98,7 +98,11 @@ export function addMonthsClamped(dateStr: string, monthsToAdd: number): string {
 /** Exporta transações para CSV compatível com Excel em PT-BR (BOM UTF-8 + `;`). */
 export function exportTransactionsCsv(transacoes: Transaction[], label: string): void {
   const header = ["Data", "Descrição", "Categoria", "Tipo", "Valor", "Quem lançou"];
-  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const escape = (v: string) => {
+    // Neutraliza CSV Formula Injection (=CMD, +..., -..., @...) no Excel/Sheets
+    const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
 
   const rows = transacoes.map((t) => {
     const date = parseLocalDate(t.date).toLocaleDateString("pt-BR");

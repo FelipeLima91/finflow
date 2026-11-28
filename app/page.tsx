@@ -197,6 +197,8 @@ export default function Home() {
       localStorage.removeItem("isGuest");
       localStorage.removeItem("finflow_guest_transactions");
       localStorage.removeItem("finflow_guest_session_start");
+      localStorage.removeItem("finflow_budgets");
+      localStorage.removeItem("finflow_recurring");
       router.replace("/login");
     } else {
       await supabase.auth.signOut();
@@ -206,6 +208,7 @@ export default function Home() {
 
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
+    let authSub: { unsubscribe: () => void } | null = null;
 
     async function checkUser() {
       // 1. Verifica se é visitante
@@ -233,6 +236,16 @@ export default function Home() {
         await Promise.all([fetchTransacoes(svc), fetchExtras(false)]);
         setIsLoadingUser(false);
 
+        // Redireciona imediatamente se a sessão expirar ou for encerrada em outra aba
+        const { data: authListener } = supabase.auth.onAuthStateChange(
+          (event) => {
+            if (event === "SIGNED_OUT") {
+              router.replace("/login");
+            }
+          }
+        );
+        authSub = authListener.subscription;
+
         // Sincronização em tempo real entre os membros da conta conjunta
         channel = supabase
           .channel("finflow-transactions-realtime")
@@ -251,6 +264,9 @@ export default function Home() {
     return () => {
       if (channel) {
         supabase.removeChannel(channel);
+      }
+      if (authSub) {
+        authSub.unsubscribe();
       }
     };
   }, [router, fetchTransacoes, fetchExtras]);
