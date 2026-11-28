@@ -25,50 +25,51 @@ export function TransactionTable({
 }: TransactionTableProps) {
   if (transactions.length === 0) {
     return (
-      <div className="flex h-44 flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border text-muted-foreground">
-        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-muted">
-          <Receipt className="h-5 w-5 text-muted-foreground/70" />
+      <div className="flex h-36 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border text-muted-foreground">
+        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-muted">
+          <Receipt className="h-4 w-4 text-muted-foreground/70" />
         </div>
-        <p className="text-sm">{emptyMessage}</p>
+        <p className="text-xs sm:text-sm">{emptyMessage}</p>
       </div>
     );
   }
 
   return (
-    <ul className="divide-y divide-border/50">
+    <ul className="divide-y divide-border/40">
       {transactions.map((transaction) => {
         const isIncome = transaction.type === "income";
         const parsedDate = parseLocalDate(transaction.date);
-        const dateFormatted = parsedDate.toLocaleDateString("pt-BR", {
+        const shortDate = parsedDate.toLocaleDateString("pt-BR", {
           day: "2-digit",
-          month: "short",
-          year: "numeric",
+          month: "2-digit",
         });
-        const authorName =
-          transaction.author?.display_name ||
-          transaction.author?.email?.split("@")[0];
+        const fullDate = parsedDate.toLocaleDateString("pt-BR", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "2-digit",
+        });
 
         const formattedAmount = new Intl.NumberFormat("pt-BR", {
           style: "currency",
           currency: "BRL",
         }).format(transaction.amount);
 
-        const isLongDescription = transaction.description.length > 36;
+        const isLongDescription = transaction.description.length > 34;
 
         return (
           <li
             key={transaction.id}
-            className="group flex items-center justify-between gap-3 rounded-xl px-2.5 py-3 transition-colors hover:bg-muted/50 -mx-2.5"
+            className="group flex items-center justify-between gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50"
           >
-            {/* Ícone circular da categoria + Descrição & Metadados */}
-            <div className="flex items-center gap-3 min-w-0 flex-1">
+            {/* Ícone compacto + Descrição & Categoria/Data */}
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div
                 title={transaction.category}
                 className={cn(
-                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-150 group-hover:scale-105 [&_svg]:h-4.5 [&_svg]:w-4.5",
+                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg [&_svg]:h-4 [&_svg]:w-4",
                   isIncome
-                    ? "bg-income-muted text-income ring-1 ring-income/15"
-                    : "bg-muted text-foreground/80 ring-1 ring-border/70"
+                    ? "bg-income-muted text-income"
+                    : "bg-muted text-muted-foreground"
                 )}
               >
                 {getCategoryIcon(transaction.category)}
@@ -80,7 +81,7 @@ export function TransactionTable({
                     <PopoverTrigger asChild>
                       <button
                         type="button"
-                        className="block max-w-full truncate text-left text-sm font-medium text-foreground cursor-pointer hover:underline decoration-dashed underline-offset-4"
+                        className="block max-w-full truncate text-left text-sm font-medium leading-tight text-foreground cursor-pointer hover:underline decoration-dashed underline-offset-4"
                       >
                         {transaction.description}
                       </button>
@@ -90,34 +91,29 @@ export function TransactionTable({
                     </PopoverContent>
                   </Popover>
                 ) : (
-                  <p className="truncate text-sm font-medium text-foreground">
+                  <p className="truncate text-sm font-medium leading-tight text-foreground">
                     {transaction.description}
                   </p>
                 )}
 
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground/75">
-                    {transaction.category}
-                  </span>
+                <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <span className="truncate">{transaction.category}</span>
                   <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{dateFormatted}</span>
-                  {authorName && (
-                    <>
-                      <span aria-hidden="true" className="hidden sm:inline">
-                        ·
-                      </span>
-                      <span className="hidden sm:inline">{authorName}</span>
-                    </>
-                  )}
+                  <span className="shrink-0 tabular-nums sm:hidden">
+                    {shortDate}
+                  </span>
+                  <span className="hidden shrink-0 tabular-nums sm:inline">
+                    {fullDate}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Valor + Autor + Editar */}
-            <div className="flex items-center gap-2.5 shrink-0">
+            {/* Valor + Avatar + Editar */}
+            <div className="flex items-center gap-2 shrink-0">
               <span
                 className={cn(
-                  "text-sm sm:text-[15px] font-semibold tabular-nums whitespace-nowrap",
+                  "text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap",
                   isIncome ? "text-income" : "text-foreground"
                 )}
               >
@@ -125,9 +121,7 @@ export function TransactionTable({
               </span>
 
               {transaction.author && (
-                <div className="hidden sm:flex items-center">
-                  <AuthorBadge author={transaction.author} size="sm" />
-                </div>
+                <AuthorBadge author={transaction.author} size="sm" />
               )}
 
               <Button
@@ -136,9 +130,9 @@ export function TransactionTable({
                 aria-label={`Editar ${transaction.description}`}
                 title="Editar transação"
                 className={cn(
-                  "h-8 w-8 text-muted-foreground hover:text-primary hover:bg-accent transition-opacity",
+                  "h-7 w-7 text-muted-foreground hover:text-primary hover:bg-accent transition-opacity",
                   isEditing
-                    ? "opacity-100 text-primary"
+                    ? "inline-flex opacity-100 text-primary"
                     : "hidden md:inline-flex opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                 )}
                 onClick={() => onEdit(transaction)}

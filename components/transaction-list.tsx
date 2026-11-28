@@ -188,8 +188,8 @@ export function TransactionList({
 
       {/* Barra rápida de busca e filtro por tipo */}
       {transacoes.length > 0 && (
-        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 max-w-xs">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
@@ -213,7 +213,7 @@ export function TransactionList({
           <div
             role="radiogroup"
             aria-label="Filtrar por tipo"
-            className="inline-flex w-fit items-center gap-1 rounded-lg border border-border/60 bg-muted/60 p-0.5"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5"
           >
             {(
               [
@@ -242,8 +242,8 @@ export function TransactionList({
         </div>
       )}
 
-      <div className="flex-1 flex flex-col">
-        <div className="overflow-x-auto flex-1">
+      <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 min-w-0">
           <TransactionTable
             transactions={displayedTransactions}
             isEditing={isEditing}
