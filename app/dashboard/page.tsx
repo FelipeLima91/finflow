@@ -10,6 +10,7 @@ import {
   BarChart3,
   PieChart as PieChartIcon,
   TrendingUp,
+  Users,
   Wallet,
 } from "lucide-react";
 import {
@@ -84,6 +85,7 @@ export default function DashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const [period, setPeriod] = useState<Period>("all");
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [categoryTab, setCategoryTab] = useState<"expense" | "income">("expense");
 
   useEffect(() => {
@@ -130,17 +132,37 @@ export default function DashboardPage() {
     [transacoes, period]
   );
 
+  // Membros com lançamentos no período (para filtro por usuário)
+  const membrosDoPeriodo = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const t of transacoesDoPeriodo) {
+      const id = t.author?.id ?? t.user_id;
+      if (!id) continue;
+      const name =
+        t.author?.display_name || t.author?.email?.split("@")[0] || "Membro";
+      map.set(id, name);
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [transacoesDoPeriodo]);
+
+  const transacoesVisiveis = useMemo(() => {
+    if (!selectedMemberId) return transacoesDoPeriodo;
+    return transacoesDoPeriodo.filter(
+      (t) => (t.author?.id ?? t.user_id) === selectedMemberId
+    );
+  }, [transacoesDoPeriodo, selectedMemberId]);
+
   const totalEntradas = useMemo(
-    () => sumIncome(transacoesDoPeriodo),
-    [transacoesDoPeriodo]
+    () => sumIncome(transacoesVisiveis),
+    [transacoesVisiveis]
   );
   const totalSaidas = useMemo(
-    () => sumExpense(transacoesDoPeriodo),
-    [transacoesDoPeriodo]
+    () => sumExpense(transacoesVisiveis),
+    [transacoesVisiveis]
   );
   const saldoAtual = useMemo(
-    () => sumBalance(transacoesDoPeriodo),
-    [transacoesDoPeriodo]
+    () => sumBalance(transacoesVisiveis),
+    [transacoesVisiveis]
   );
   const taxaPoupanca =
     totalEntradas > 0 ? (saldoAtual / totalEntradas) * 100 : null;
@@ -148,14 +170,14 @@ export default function DashboardPage() {
   // Categorias (Saídas ou Entradas)
   const dadosCategorias = useMemo(() => {
     const map = new Map<string, number>();
-    for (const t of transacoesDoPeriodo) {
+    for (const t of transacoesVisiveis) {
       if (t.type !== categoryTab) continue;
       map.set(t.category, (map.get(t.category) ?? 0) + Number(t.amount));
     }
     return Array.from(map.entries())
       .map(([name, value]) => ({ name, value }))
       .sort((a, b) => b.value - a.value);
-  }, [transacoesDoPeriodo, categoryTab]);
+  }, [transacoesVisiveis, categoryTab]);
 
   const totalCategoria = categoryTab === "expense" ? totalSaidas : totalEntradas;
 
@@ -165,7 +187,7 @@ export default function DashboardPage() {
       string,
       { key: string; name: string; entradas: number; saidas: number }
     >();
-    for (const t of transacoesDoPeriodo) {
+    for (const t of transacoesVisiveis) {
       const d = parseLocalDate(t.date);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
         2,
@@ -183,15 +205,18 @@ export default function DashboardPage() {
     return Array.from(map.values())
       .sort((a, b) => a.key.localeCompare(b.key))
       .slice(-14);
-  }, [transacoesDoPeriodo]);
+  }, [transacoesVisiveis]);
 
   // Evolução mensal (últimos 6 meses)
   const dadosMensais = useMemo(() => {
+    const base = selectedMemberId
+      ? transacoes.filter((t) => (t.author?.id ?? t.user_id) === selectedMemberId)
+      : transacoes;
     const map = new Map<
       string,
       { key: string; name: string; entradas: number; saidas: number }
     >();
-    for (const t of transacoes) {
+    for (const t of base) {
       const key = monthKey(t.date);
       const entry = map.get(key) ?? {
         key,
@@ -206,42 +231,110 @@ export default function DashboardPage() {
     return Array.from(map.values())
       .sort((a, b) => a.key.localeCompare(b.key))
       .slice(-6);
-  }, [transacoes]);
+  }, [transacoes, selectedMemberId]);
 
-  // Investimentos separados por tipo (CDB, Tesouro Direto, Ações, FII, etc.)
+  // Investimentos separados por tipo e por usuário
   const dadosInvestimentos = useMemo(() => {
     const map = new Map<
       string,
-      { typeName: string; category: string; aportes: number; resgates: number }
+      {
+        typeName: string;
+        category: string;
+        aportes: number;
+        resgates: number;
+        byUser: Map<string, number>;
+      }
+    >();
+    const userTotalsMap = new Map<
+      string,
+      { name: string; aportes: number; resgates: number }
     >();
     let totalAportes = 0;
     let totalResgates = 0;
 
-    for (const t of transacoesDoPeriodo) {
+    for (const t of transacoesVisiveis) {
       if (!isInvestmentCategory(t.category)) continue;
       const typeName = extractInvestmentType(t.category) || "Geral";
+      const userName =
+        t.author?.display_name || t.author?.email?.split("@")[0] || "Você";
+
       const entry = map.get(typeName) ?? {
         typeName,
         category: t.category,
         aportes: 0,
         resgates: 0,
+        byUser: new Map<string, number>(),
       };
+
+      const userEntry = userTotalsMap.get(userName) ?? {
+        name: userName,
+        aportes: 0,
+        resgates: 0,
+      };
+
       const val = Number(t.amount);
       if (t.type === "expense") {
         entry.aportes += val;
         totalAportes += val;
+        userEntry.aportes += val;
+        entry.byUser.set(userName, (entry.byUser.get(userName) ?? 0) + val);
       } else {
         entry.resgates += val;
         totalResgates += val;
+        userEntry.resgates += val;
       }
+
       map.set(typeName, entry);
+      userTotalsMap.set(userName, userEntry);
     }
 
-    const items = Array.from(map.values()).sort(
-      (a, b) => b.aportes + b.resgates - (a.aportes + a.resgates)
-    );
-    return { items, totalAportes, totalResgates };
-  }, [transacoesDoPeriodo]);
+    const investorNames = Array.from(userTotalsMap.values())
+      .sort((a, b) => b.aportes - a.aportes)
+      .map((u) => u.name);
+
+    const items = Array.from(map.values())
+      .map((item) => ({
+        typeName: item.typeName,
+        category: item.category,
+        aportes: item.aportes,
+        resgates: item.resgates,
+        byUser: Array.from(item.byUser.entries())
+          .map(([name, value]) => ({ name, value }))
+          .sort((a, b) => b.value - a.value),
+      }))
+      .sort((a, b) => b.aportes + b.resgates - (a.aportes + a.resgates));
+
+    const pieData = items
+      .map((i) => ({
+        name: i.typeName,
+        value: i.aportes > 0 ? i.aportes : i.resgates,
+      }))
+      .filter((i) => i.value > 0);
+
+    const barData = items.map((item) => {
+      const row: Record<string, string | number> = {
+        name: item.typeName,
+        aportes: item.aportes,
+        resgates: item.resgates,
+      };
+      for (const u of item.byUser) {
+        row[u.name] = u.value;
+      }
+      return row;
+    });
+
+    return {
+      items,
+      pieData,
+      barData,
+      investorNames,
+      byInvestor: Array.from(userTotalsMap.values()).sort(
+        (a, b) => b.aportes - a.aportes
+      ),
+      totalAportes,
+      totalResgates,
+    };
+  }, [transacoesVisiveis]);
 
   if (isLoading) {
     return (
@@ -290,11 +383,57 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <PeriodFilter
-              value={period}
-              onChange={setPeriod}
-              options={mesesDisponiveis}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              {membrosDoPeriodo.length >= 2 && (
+                <div
+                  role="radiogroup"
+                  aria-label="Filtrar por pessoa"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border/60 bg-muted/70 p-1"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={selectedMemberId === null}
+                    onClick={() => setSelectedMemberId(null)}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
+                      selectedMemberId === null
+                        ? "bg-card text-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                    Todos
+                  </button>
+                  {membrosDoPeriodo.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selectedMemberId === m.id}
+                      onClick={() => setSelectedMemberId(m.id)}
+                      className={cn(
+                        "rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
+                        selectedMemberId === m.id
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {m.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <PeriodFilter
+                value={period}
+                onChange={(p) => {
+                  setPeriod(p);
+                  setSelectedMemberId(null);
+                }}
+                options={mesesDisponiveis}
+              />
+            </div>
           </div>
 
           {/* Faixa rápida de KPIs */}
@@ -617,17 +756,36 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* INVESTIMENTOS POR TIPO */}
+          {/* INVESTIMENTOS POR TIPO E POR USUÁRIO */}
           {dadosInvestimentos.items.length > 0 && (
-            <div className="surface-card rounded-2xl p-5 md:p-6">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="surface-card rounded-2xl p-5 md:p-6 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <TrendingUp className="h-4 w-4 text-primary" />
                   <h2 className="text-base font-semibold text-foreground">
                     Investimentos por tipo
                   </h2>
                 </div>
-                <div className="flex items-center gap-3 text-xs tabular-nums">
+
+                <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+                  {dadosInvestimentos.byInvestor.length >= 2 &&
+                    dadosInvestimentos.byInvestor.map((inv, i) => (
+                      <span
+                        key={inv.name}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1 text-foreground"
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{
+                            backgroundColor:
+                              CHART_COLORS[i % CHART_COLORS.length],
+                          }}
+                        />
+                        {inv.name}:{" "}
+                        <strong>{formatCurrency(inv.aportes)}</strong>
+                      </span>
+                    ))}
+
                   <span className="text-muted-foreground">
                     Aportado:{" "}
                     <strong className="text-foreground">
@@ -645,6 +803,197 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              {/* Gráficos de Investimento: Rosca (Tipos) + Barras (Por Pessoa / Aportes vs Resgates) */}
+              <div className="grid gap-6 lg:grid-cols-2">
+                {/* Donut por tipo */}
+                <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
+                  <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Distribuição da carteira
+                  </p>
+                  {dadosInvestimentos.pieData.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-4 items-center">
+                      <div className="h-[200px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={dadosInvestimentos.pieData}
+                              cx="50%"
+                              cy="50%"
+                              outerRadius="85%"
+                              innerRadius="54%"
+                              paddingAngle={2}
+                              dataKey="value"
+                            >
+                              {dadosInvestimentos.pieData.map((_, index) => (
+                                <Cell
+                                  key={`inv-cell-${index}`}
+                                  fill={
+                                    CHART_COLORS[index % CHART_COLORS.length]
+                                  }
+                                  stroke="var(--card)"
+                                  strokeWidth={2}
+                                />
+                              ))}
+                            </Pie>
+                            <Tooltip
+                              formatter={(v) => formatCurrency(Number(v))}
+                              contentStyle={CHART_TOOLTIP_STYLE}
+                            />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      <ul className="space-y-2 max-h-[200px] overflow-y-auto pr-1">
+                        {dadosInvestimentos.pieData.map((item, i) => {
+                          const totalRef =
+                            dadosInvestimentos.totalAportes > 0
+                              ? dadosInvestimentos.totalAportes
+                              : dadosInvestimentos.totalResgates;
+                          const pct =
+                            totalRef > 0 ? (item.value / totalRef) * 100 : 0;
+                          return (
+                            <li
+                              key={item.name}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-card/70 px-2.5 py-1.5 text-xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{
+                                    backgroundColor:
+                                      CHART_COLORS[i % CHART_COLORS.length],
+                                  }}
+                                />
+                                <span className="truncate font-medium text-foreground">
+                                  {item.name}
+                                </span>
+                              </div>
+                              <div className="shrink-0 tabular-nums">
+                                <span className="font-semibold text-foreground">
+                                  {formatCurrency(item.value)}
+                                </span>
+                                <span className="ml-1 text-muted-foreground">
+                                  ({pct.toFixed(0)}%)
+                                </span>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Barras por tipo (separado por usuário quando há 2+ pessoas) */}
+                <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      {dadosInvestimentos.investorNames.length >= 2
+                        ? "Aportes por tipo e pessoa"
+                        : "Aportes vs Resgates por tipo"}
+                    </p>
+                    <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                      {dadosInvestimentos.investorNames.length >= 2 ? (
+                        dadosInvestimentos.investorNames.map((name, i) => (
+                          <span
+                            key={name}
+                            className="flex items-center gap-1.5"
+                          >
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{
+                                backgroundColor:
+                                  CHART_COLORS[i % CHART_COLORS.length],
+                              }}
+                            />
+                            {name}
+                          </span>
+                        ))
+                      ) : (
+                        <>
+                          <span className="flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full bg-primary" />
+                            Aportes
+                          </span>
+                          {dadosInvestimentos.totalResgates > 0 && (
+                            <span className="flex items-center gap-1.5">
+                              <span className="h-2 w-2 rounded-full bg-income" />
+                              Resgates
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="h-[200px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={dadosInvestimentos.barData}>
+                        <CartesianGrid
+                          vertical={false}
+                          strokeDasharray="3 3"
+                          stroke="var(--border)"
+                        />
+                        <XAxis
+                          dataKey="name"
+                          fontSize={11}
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fill: "var(--muted-foreground)" }}
+                        />
+                        <YAxis
+                          fontSize={11}
+                          tickFormatter={(v) => `R$${v}`}
+                          width={56}
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fill: "var(--muted-foreground)" }}
+                        />
+                        <Tooltip
+                          formatter={(value, name) => [
+                            formatCurrency(Number(value)),
+                            String(name),
+                          ]}
+                          contentStyle={CHART_TOOLTIP_STYLE}
+                          cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+                        />
+                        {dadosInvestimentos.investorNames.length >= 2 ? (
+                          dadosInvestimentos.investorNames.map((name, i) => (
+                            <Bar
+                              key={name}
+                              dataKey={name}
+                              fill={CHART_COLORS[i % CHART_COLORS.length]}
+                              radius={[4, 4, 0, 0]}
+                              maxBarSize={28}
+                            />
+                          ))
+                        ) : (
+                          <>
+                            <Bar
+                              dataKey="aportes"
+                              name="Aportes"
+                              fill="var(--primary)"
+                              radius={[4, 4, 0, 0]}
+                              maxBarSize={32}
+                            />
+                            {dadosInvestimentos.totalResgates > 0 && (
+                              <Bar
+                                dataKey="resgates"
+                                name="Resgates"
+                                fill="var(--income)"
+                                radius={[4, 4, 0, 0]}
+                                maxBarSize={32}
+                              />
+                            )}
+                          </>
+                        )}
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </div>
+
+              {/* Cards resumo por modalidade com quebra por pessoa */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {dadosInvestimentos.items.map((item, idx) => {
                   const pct =
@@ -680,6 +1029,20 @@ export default function DashboardPage() {
                           }}
                         />
                       </div>
+
+                      {item.byUser.length >= 2 && (
+                        <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 pt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                          {item.byUser.map((u) => (
+                            <span key={u.name}>
+                              {u.name}:{" "}
+                              <strong className="text-foreground/85">
+                                {formatCurrency(u.value)}
+                              </strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
                       {item.resgates > 0 && (
                         <p className="text-[11px] font-medium text-income tabular-nums">
                           +{formatCurrency(item.resgates)} resgatado
