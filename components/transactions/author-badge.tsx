@@ -6,10 +6,10 @@ import { cn } from "@/lib/utils";
 // Tons suaves derivados dos tokens do design system, escolhidos de forma
 // determinística pelo id do autor — a mesma pessoa sempre recebe a mesma cor.
 const TONES = [
-  "bg-primary/10 text-primary",
-  "bg-income/10 text-income",
-  "bg-expense/10 text-expense",
-  "bg-muted text-muted-foreground",
+  "bg-primary/12 text-primary ring-primary/20",
+  "bg-income/12 text-income ring-income/20",
+  "bg-expense/12 text-expense ring-expense/20",
+  "bg-muted text-muted-foreground ring-border",
 ];
 
 function toneFor(key: string) {
@@ -20,14 +20,28 @@ function toneFor(key: string) {
   return TONES[Math.abs(hash) % TONES.length];
 }
 
-/** Duas primeiras letras do email (fallback: nome). Null quando não há autor. */
+/** Iniciais do nome de exibição (ex: "Felipe Lima" -> "FL", "Felipe" -> "FE"; fallback: email). */
 export function authorInitials(author?: Profile | null): string | null {
   if (!author) return null;
-  const source = author.email || author.display_name || "";
-  return source.slice(0, 2).toUpperCase() || null;
+  const name = author.display_name?.trim();
+  if (name) {
+    const parts = name.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase();
+  }
+  const email = author.email?.trim() || "";
+  return email.slice(0, 2).toUpperCase() || null;
 }
 
-export function AuthorBadge({ author }: { author?: Profile | null }) {
+export function AuthorBadge({
+  author,
+  size = "sm",
+}: {
+  author?: Profile | null;
+  size?: "sm" | "md";
+}) {
   const initials = authorInitials(author);
 
   // Modo visitante (ou antes da migration): não há autor para exibir.
@@ -43,7 +57,8 @@ export function AuthorBadge({ author }: { author?: Profile | null }) {
     <span
       title={title}
       className={cn(
-        "inline-flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-medium",
+        "inline-flex shrink-0 items-center justify-center rounded-full font-semibold ring-1 ring-inset select-none",
+        size === "md" ? "h-8 w-8 text-xs" : "h-6 w-6 text-[10px]",
         toneFor(author?.id ?? initials)
       )}
     >

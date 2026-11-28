@@ -1,14 +1,16 @@
 "use client";
+
 import {
   ArrowDownCircle,
   ArrowUpCircle,
-  DollarSign,
+  Wallet,
   TrendingUp,
   TrendingDown,
   ArrowRight,
+  Sparkles,
 } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn, parseLocalDate } from "@/lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -16,7 +18,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Transaction } from "@/types";
-import { parseLocalDate } from "@/lib/utils";
 import {
   formatCurrency,
   percentChange,
@@ -28,6 +29,7 @@ import { useState, useMemo } from "react";
 import {
   BarChart,
   Bar,
+  CartesianGrid,
   XAxis,
   YAxis,
   Tooltip,
@@ -35,7 +37,6 @@ import {
   PieChart,
   Pie,
   Cell,
-  Legend,
 } from "recharts";
 
 interface SummaryCardsProps {
@@ -49,21 +50,21 @@ interface SummaryCardsProps {
   previousLabel: string | null;
 }
 
-// Paleta coesa puxando pro azul de marca (Linear/Mercury style)
 const CHART_COLORS = [
-  "#2563eb", "#0891b2", "#7c3aed", "#10b981", "#f59e0b", "#ec4899",
-  "#14b8a6", "#6366f1", "#ef4444", "#84cc16", "#f97316", "#06b6d4",
+  "#2563eb", "#0891b2", "#10b981", "#6366f1", "#f59e0b", "#ec4899",
+  "#14b8a6", "#3b82f6", "#ef4444", "#84cc16", "#f97316", "#06b6d4",
 ];
 
-// Cores semânticas de finanças (espelham os tokens --income / --expense)
-const INCOME_COLOR = "#10b981";
-const EXPENSE_COLOR = "#ef4444";
+const INCOME_COLOR = "var(--income)";
+const EXPENSE_COLOR = "var(--expense)";
 
-const CHART_TOOLTIP_STYLE = {
+const CHART_TOOLTIP_STYLE: React.CSSProperties = {
   backgroundColor: "var(--popover)",
   border: "1px solid var(--border)",
-  borderRadius: "8px",
+  borderRadius: "10px",
   color: "var(--popover-foreground)",
+  boxShadow: "var(--shadow-md)",
+  fontSize: "12px",
 };
 
 /** Agrupa por dia, mantendo os registros mais recentes. */
@@ -96,7 +97,6 @@ function groupByCategory(transacoes: Transaction[], type: "income" | "expense") 
     .sort((a, b) => b.value - a.value);
 }
 
-/** Variação vs período anterior. Verde/vermelho depende do que é "bom" na métrica. */
 function Delta({
   current,
   previous,
@@ -111,7 +111,7 @@ function Delta({
   const change = previousLabel === null ? null : percentChange(current, previous);
 
   if (change === null) {
-    return <span className="text-xs text-muted-foreground">sem comparação</span>;
+    return <span className="text-xs text-muted-foreground">sem comparação anterior</span>;
   }
 
   const isUp = change >= 0;
@@ -119,7 +119,12 @@ function Delta({
 
   return (
     <span className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span className={cn("font-semibold", isGood ? "text-income" : "text-expense")}>
+      <span
+        className={cn(
+          "inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-semibold tabular-nums",
+          isGood ? "bg-income-muted text-income" : "bg-expense-muted text-expense"
+        )}
+      >
         {isUp ? "▲" : "▼"} {Math.abs(change).toFixed(1).replace(".", ",")}%
       </span>
       <span className="text-muted-foreground">vs {previousLabel}</span>
@@ -137,6 +142,15 @@ export function SummaryCards({
   const [saidaOpen, setSaidaOpen] = useState(false);
   const [saldoOpen, setSaldoOpen] = useState(false);
 
+  const incomeCount = useMemo(
+    () => transacoes.filter((t) => t.type === "income").length,
+    [transacoes]
+  );
+  const expenseCount = useMemo(
+    () => transacoes.filter((t) => t.type === "expense").length,
+    [transacoes]
+  );
+
   const totalEntradas = sumIncome(transacoes);
   const totalSaidas = sumExpense(transacoes);
   const saldoAtual = sumBalance(transacoes);
@@ -144,14 +158,17 @@ export function SummaryCards({
   const prevEntradas = sumIncome(previousTransacoes);
   const prevSaidas = sumExpense(previousTransacoes);
 
-  // Barras: proporção relativa entre entradas e saídas do período
-  const maior = Math.max(totalEntradas, totalSaidas, 1);
   const taxaPoupanca = totalEntradas > 0 ? (saldoAtual / totalEntradas) * 100 : null;
+  const totalVolume = totalEntradas + totalSaidas;
+  const incomeShare = totalVolume > 0 ? (totalEntradas / totalVolume) * 100 : 50;
 
   const dadosPizzaEntrada = useMemo(() => groupByCategory(transacoes, "income"), [transacoes]);
   const dadosBarrasEntrada = useMemo(() => groupByDay(transacoes, "income"), [transacoes]);
   const dadosPizzaSaida = useMemo(() => groupByCategory(transacoes, "expense"), [transacoes]);
   const dadosBarrasSaida = useMemo(() => groupByDay(transacoes, "expense"), [transacoes]);
+
+  const topEntrada = dadosPizzaEntrada[0] ?? null;
+  const topSaida = dadosPizzaSaida[0] ?? null;
 
   const dadosComparativo = [
     { name: "Entradas", valor: totalEntradas, fill: INCOME_COLOR },
@@ -160,76 +177,124 @@ export function SummaryCards({
 
   return (
     <>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* ENTRADAS */}
-        <SummaryCard
-          label="Entradas"
-          value={formatCurrency(totalEntradas)}
-          valueClassName="text-income"
-          icon={<ArrowUpCircle className="h-5 w-5 text-income" />}
-          iconClassName="bg-income/10"
-          barClassName="bg-income"
-          barWidth={(totalEntradas / maior) * 100}
-          onClick={() => setEntradaOpen(true)}
-          footer={
-            <Delta
-              current={totalEntradas}
-              previous={prevEntradas}
-              goodWhenUp
-              previousLabel={previousLabel}
-            />
-          }
-        />
-
-        {/* SAÍDAS */}
-        <SummaryCard
-          label="Saídas"
-          value={formatCurrency(totalSaidas)}
-          valueClassName="text-expense"
-          icon={<ArrowDownCircle className="h-5 w-5 text-expense" />}
-          iconClassName="bg-expense/10"
-          barClassName="bg-expense"
-          barWidth={(totalSaidas / maior) * 100}
-          onClick={() => setSaidaOpen(true)}
-          footer={
-            <Delta
-              current={totalSaidas}
-              previous={prevSaidas}
-              goodWhenUp={false}
-              previousLabel={previousLabel}
-            />
-          }
-        />
-
-        {/* SALDO */}
-        <SummaryCard
-          label="Saldo"
-          value={formatCurrency(saldoAtual)}
-          valueClassName={saldoAtual >= 0 ? "text-foreground" : "text-expense"}
-          icon={<DollarSign className="h-5 w-5 text-primary" />}
-          iconClassName="bg-primary/10"
-          barClassName="bg-primary"
-          barWidth={taxaPoupanca !== null ? Math.max(0, Math.min(100, taxaPoupanca)) : 0}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* HERO CARD — SALDO DO PERÍODO */}
+        <button
+          type="button"
           onClick={() => setSaldoOpen(true)}
-          footer={
-            taxaPoupanca !== null ? (
-              <span
+          className="group lg:col-span-5 relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0f172a] via-[#132144] to-[#1d3a7a] p-5 md:p-6 text-left text-white shadow-md ring-1 ring-white/10 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-blue-400/15 blur-2xl"
+          />
+
+          <div className="relative flex items-start justify-between gap-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-blue-200/80">
+                <Wallet className="h-3.5 w-3.5" />
+                Saldo · {periodLabel}
+              </span>
+              <div
                 className={cn(
-                  "rounded-full px-2 py-0.5 text-xs font-semibold",
-                  taxaPoupanca >= 0
-                    ? "bg-primary/10 text-primary"
-                    : "bg-expense/10 text-expense"
+                  "mt-2 text-3xl sm:text-[34px] font-bold tracking-tight tabular-nums",
+                  saldoAtual < 0 && "text-rose-300"
                 )}
               >
+                {formatCurrency(saldoAtual)}
+              </div>
+            </div>
+
+            {taxaPoupanca !== null && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums backdrop-blur-sm",
+                  taxaPoupanca >= 0
+                    ? "bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/25"
+                    : "bg-rose-400/15 text-rose-200 ring-1 ring-rose-400/25"
+                )}
+              >
+                <Sparkles className="h-3 w-3" />
                 {taxaPoupanca >= 0
                   ? `Guardou ${taxaPoupanca.toFixed(1).replace(".", ",")}%`
-                  : `Gastou ${Math.abs(taxaPoupanca).toFixed(1).replace(".", ",")}% a mais`}
+                  : `Déficit ${Math.abs(taxaPoupanca).toFixed(1).replace(".", ",")}%`}
               </span>
-            ) : (
-              <span className="text-xs text-muted-foreground">sem entradas no período</span>
-            )
-          }
-        />
+            )}
+          </div>
+
+          {/* Barra visual Entradas vs Saídas */}
+          <div className="relative mt-5 space-y-2">
+            <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full bg-emerald-400 transition-all duration-500"
+                style={{ width: `${incomeShare}%` }}
+              />
+              <div
+                className="h-full bg-rose-400 transition-all duration-500"
+                style={{ width: `${100 - incomeShare}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-xs text-blue-100/75 tabular-nums">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                Entradas {totalVolume > 0 ? `${Math.round(incomeShare)}%` : "0%"}
+              </span>
+              <span className="flex items-center gap-1 text-blue-200 group-hover:text-white transition-colors">
+                Ver balanço
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </div>
+          </div>
+        </button>
+
+        {/* CARDS LATERAIS — ENTRADAS E SAÍDAS */}
+        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <MetricCard
+            label="Entradas"
+            count={incomeCount}
+            value={formatCurrency(totalEntradas)}
+            valueClassName="text-income"
+            icon={<ArrowUpCircle className="h-4.5 w-4.5 text-income" />}
+            iconClassName="bg-income-muted ring-1 ring-income/15"
+            highlight={
+              topEntrada
+                ? `Principal: ${topEntrada.name} (${formatCurrency(topEntrada.value)})`
+                : "Sem entradas no período"
+            }
+            onClick={() => setEntradaOpen(true)}
+            footer={
+              <Delta
+                current={totalEntradas}
+                previous={prevEntradas}
+                goodWhenUp
+                previousLabel={previousLabel}
+              />
+            }
+          />
+
+          <MetricCard
+            label="Saídas"
+            count={expenseCount}
+            value={formatCurrency(totalSaidas)}
+            valueClassName="text-expense"
+            icon={<ArrowDownCircle className="h-4.5 w-4.5 text-expense" />}
+            iconClassName="bg-expense-muted ring-1 ring-expense/15"
+            highlight={
+              topSaida
+                ? `Maior gasto: ${topSaida.name} (${formatCurrency(topSaida.value)})`
+                : "Sem despesas no período"
+            }
+            onClick={() => setSaidaOpen(true)}
+            footer={
+              <Delta
+                current={totalSaidas}
+                previous={prevSaidas}
+                goodWhenUp={false}
+                previousLabel={previousLabel}
+              />
+            }
+          />
+        </div>
       </div>
 
       {/* MODAL — ENTRADAS */}
@@ -241,7 +306,7 @@ export function SummaryCards({
         icon={<ArrowUpCircle className="h-5 w-5" />}
         periodLabel={periodLabel}
         total={totalEntradas}
-        totalClassName="bg-income/10 text-income"
+        totalClassName="border border-income/20 bg-income-muted/60 text-income"
         pieData={dadosPizzaEntrada}
         pieTitle="Entradas por Categoria"
         barData={dadosBarrasEntrada}
@@ -259,7 +324,7 @@ export function SummaryCards({
         icon={<ArrowDownCircle className="h-5 w-5" />}
         periodLabel={periodLabel}
         total={totalSaidas}
-        totalClassName="bg-expense/10 text-expense"
+        totalClassName="border border-expense/20 bg-expense-muted/60 text-expense"
         pieData={dadosPizzaSaida}
         pieTitle="Para onde vai seu dinheiro?"
         barData={dadosBarrasSaida}
@@ -270,10 +335,10 @@ export function SummaryCards({
 
       {/* MODAL — SALDO */}
       <Dialog open={saldoOpen} onOpenChange={setSaldoOpen}>
-        <DialogContent className="w-[95vw] max-w-[600px] max-h-[90vh] overflow-y-auto">
+        <DialogContent className="w-[95vw] max-w-[620px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <DollarSign className="h-5 w-5" />
+              <Wallet className="h-5 w-5 text-primary" />
               Balanço · {periodLabel}
             </DialogTitle>
           </DialogHeader>
@@ -283,19 +348,19 @@ export function SummaryCards({
               className={cn(
                 "rounded-xl border p-6 text-center",
                 saldoAtual >= 0
-                  ? "border-income/20 bg-income/10"
-                  : "border-expense/20 bg-expense/10"
+                  ? "border-income/25 bg-income-muted/60"
+                  : "border-expense/25 bg-expense-muted/60"
               )}
             >
-              <div className="mb-2 flex items-center justify-center gap-2">
+              <div className="mb-1.5 flex items-center justify-center gap-2">
                 {saldoAtual >= 0 ? (
-                  <TrendingUp className="h-8 w-8 text-income" />
+                  <TrendingUp className="h-5 w-5 text-income" />
                 ) : (
-                  <TrendingDown className="h-8 w-8 text-expense" />
+                  <TrendingDown className="h-5 w-5 text-expense" />
                 )}
                 <span
                   className={cn(
-                    "text-sm font-medium",
+                    "text-xs font-semibold uppercase tracking-wider",
                     saldoAtual >= 0 ? "text-income" : "text-expense"
                   )}
                 >
@@ -304,7 +369,7 @@ export function SummaryCards({
               </div>
               <p
                 className={cn(
-                  "text-3xl font-bold sm:text-4xl",
+                  "text-3xl font-bold tracking-tight tabular-nums sm:text-4xl",
                   saldoAtual >= 0 ? "text-income" : "text-expense"
                 )}
               >
@@ -319,32 +384,59 @@ export function SummaryCards({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="rounded-lg bg-income/10 p-4 text-center">
-                <ArrowUpCircle className="mx-auto mb-1 h-5 w-5 text-income" />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-income/20 bg-income-muted/40 p-4 text-center">
+                <ArrowUpCircle className="mx-auto mb-1 h-4.5 w-4.5 text-income" />
                 <p className="text-xs font-medium text-income">Entradas</p>
-                <p className="text-lg font-bold text-income">{formatCurrency(totalEntradas)}</p>
+                <p className="mt-0.5 text-lg font-bold tabular-nums text-income">
+                  {formatCurrency(totalEntradas)}
+                </p>
               </div>
-              <div className="rounded-lg bg-expense/10 p-4 text-center">
-                <ArrowDownCircle className="mx-auto mb-1 h-5 w-5 text-expense" />
+              <div className="rounded-xl border border-expense/20 bg-expense-muted/40 p-4 text-center">
+                <ArrowDownCircle className="mx-auto mb-1 h-4.5 w-4.5 text-expense" />
                 <p className="text-xs font-medium text-expense">Saídas</p>
-                <p className="text-lg font-bold text-expense">{formatCurrency(totalSaidas)}</p>
+                <p className="mt-0.5 text-lg font-bold tabular-nums text-expense">
+                  {formatCurrency(totalSaidas)}
+                </p>
               </div>
             </div>
 
             <div>
-              <h3 className="mb-3 text-sm font-medium">Comparativo Entradas vs Saídas</h3>
+              <h3 className="mb-3 text-sm font-semibold text-foreground">
+                Comparativo Entradas vs Saídas
+              </h3>
               {totalEntradas > 0 || totalSaidas > 0 ? (
-                <div className="h-[150px] sm:h-[180px]">
+                <div className="h-[160px] sm:h-[180px]">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={dadosComparativo} layout="vertical">
-                      <XAxis type="number" tickFormatter={(v) => `R$${v}`} fontSize={10} />
-                      <YAxis type="category" dataKey="name" fontSize={12} width={70} />
+                      <CartesianGrid
+                        horizontal={false}
+                        strokeDasharray="3 3"
+                        stroke="var(--border)"
+                      />
+                      <XAxis
+                        type="number"
+                        tickFormatter={(v) => `R$${v}`}
+                        fontSize={11}
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: "var(--muted-foreground)" }}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        fontSize={12}
+                        width={70}
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: "var(--foreground)" }}
+                      />
                       <Tooltip
                         formatter={(v) => formatCurrency(Number(v))}
                         contentStyle={CHART_TOOLTIP_STYLE}
+                        cursor={{ fill: "var(--muted)", opacity: 0.4 }}
                       />
-                      <Bar dataKey="valor" radius={[0, 4, 4, 0]}>
+                      <Bar dataKey="valor" radius={[0, 6, 6, 0]} barSize={28}>
                         {dadosComparativo.map((entry, i) => (
                           <Cell key={i} fill={entry.fill} />
                         ))}
@@ -365,24 +457,24 @@ export function SummaryCards({
 
 // --- Subcomponentes ---------------------------------------------------------
 
-function SummaryCard({
+function MetricCard({
   label,
+  count,
   value,
   valueClassName,
   icon,
   iconClassName,
-  barClassName,
-  barWidth,
+  highlight,
   footer,
   onClick,
 }: {
   label: string;
+  count: number;
   value: string;
   valueClassName?: string;
   icon: React.ReactNode;
   iconClassName: string;
-  barClassName: string;
-  barWidth: number;
+  highlight: string;
   footer: React.ReactNode;
   onClick: () => void;
 }) {
@@ -390,39 +482,43 @@ function SummaryCard({
     <button
       type="button"
       onClick={onClick}
-      className="group surface-card p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:p-5"
+      className="group surface-card cursor-pointer rounded-2xl p-5 flex flex-col justify-between text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-medium text-muted-foreground">{label}</span>
-        <div className={cn("flex h-9 w-9 items-center justify-center rounded-lg", iconClassName)}>
-          {icon}
+      <div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium text-muted-foreground">{label}</span>
+            {count > 0 && (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+                {count}
+              </span>
+            )}
+          </div>
+          <div className={cn("flex h-9 w-9 items-center justify-center rounded-xl", iconClassName)}>
+            {icon}
+          </div>
         </div>
+
+        <div className={cn("mt-2.5 text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums", valueClassName)}>
+          {value}
+        </div>
+
+        <div className="mt-2 flex min-h-5 items-center">{footer}</div>
       </div>
 
-      <div className={cn("mt-3 text-2xl font-bold tracking-tight tabular-nums", valueClassName)}>
-        {value}
+      <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="truncate">{highlight}</span>
+        <ArrowRight className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
       </div>
-
-      <div className="mt-1.5 flex min-h-5 items-center">{footer}</div>
-
-      <div className="mt-3 h-1 overflow-hidden rounded-full bg-muted">
-        <span
-          className={cn("block h-full rounded-full transition-all", barClassName)}
-          style={{ width: `${barWidth}%` }}
-        />
-      </div>
-
-      <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
-        Ver relatório
-        <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
-      </p>
     </button>
   );
 }
 
 function EmptyChart({ text }: { text: string }) {
   return (
-    <div className="flex h-[100px] items-center justify-center text-muted-foreground">{text}</div>
+    <div className="flex h-[120px] items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+      {text}
+    </div>
   );
 }
 
@@ -459,7 +555,7 @@ function ReportDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[95vw] max-w-[700px] max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[95vw] max-w-[740px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className={cn("flex items-center gap-2", titleClassName)}>
             {icon}
@@ -468,45 +564,79 @@ function ReportDialog({
         </DialogHeader>
 
         <div className="space-y-6">
-          <div className={cn("rounded-lg p-4 text-center", totalClassName)}>
-            <p className="text-sm font-medium">Total ({periodLabel})</p>
-            <p className="text-3xl font-bold">{formatCurrency(total)}</p>
+          <div className={cn("rounded-xl p-4 text-center", totalClassName)}>
+            <p className="text-xs font-semibold uppercase tracking-wider opacity-85">
+              Total ({periodLabel})
+            </p>
+            <p className="mt-1 text-3xl font-bold tracking-tight tabular-nums">
+              {formatCurrency(total)}
+            </p>
           </div>
 
           <div>
-            <h3 className="mb-3 text-sm font-medium">{pieTitle}</h3>
+            <h3 className="mb-3 text-sm font-semibold text-foreground">{pieTitle}</h3>
             {pieData.length > 0 ? (
-              <div className="h-[250px] sm:h-[280px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={pieData}
-                      cx="50%"
-                      cy="50%"
-                      outerRadius="70%"
-                      innerRadius="30%"
-                      dataKey="value"
-                      label={({ name, percent }) =>
-                        `${name} ${((percent ?? 0) * 100).toFixed(0)}%`
-                      }
-                      labelLine={{ stroke: "var(--muted-foreground)", strokeWidth: 1 }}
-                    >
-                      {pieData.map((_, i) => (
-                        <Cell
-                          key={i}
-                          fill={CHART_COLORS[i % CHART_COLORS.length]}
-                          stroke="var(--card)"
-                          strokeWidth={2}
-                        />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      formatter={(v) => formatCurrency(Number(v))}
-                      contentStyle={CHART_TOOLTIP_STYLE}
-                    />
-                    <Legend wrapperStyle={{ fontSize: "12px" }} iconType="circle" />
-                  </PieChart>
-                </ResponsiveContainer>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[200px_1fr] items-center">
+                <div className="h-[210px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={pieData}
+                        cx="50%"
+                        cy="50%"
+                        outerRadius="85%"
+                        innerRadius="54%"
+                        paddingAngle={2}
+                        dataKey="value"
+                      >
+                        {pieData.map((_, i) => (
+                          <Cell
+                            key={i}
+                            fill={CHART_COLORS[i % CHART_COLORS.length]}
+                            stroke="var(--card)"
+                            strokeWidth={2}
+                          />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(v) => formatCurrency(Number(v))}
+                        contentStyle={CHART_TOOLTIP_STYLE}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <ul className="space-y-2 max-h-[210px] overflow-y-auto pr-1">
+                  {pieData.map((item, i) => {
+                    const pct = total > 0 ? (item.value / total) * 100 : 0;
+                    return (
+                      <li
+                        key={item.name}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{
+                              backgroundColor: CHART_COLORS[i % CHART_COLORS.length],
+                            }}
+                          />
+                          <span className="truncate font-medium text-foreground">
+                            {item.name}
+                          </span>
+                        </div>
+                        <div className="shrink-0 text-right tabular-nums">
+                          <span className="font-semibold text-foreground">
+                            {formatCurrency(item.value)}
+                          </span>
+                          <span className="ml-1.5 text-muted-foreground">
+                            ({pct.toFixed(0)}%)
+                          </span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             ) : (
               <EmptyChart text={emptyText} />
@@ -514,25 +644,38 @@ function ReportDialog({
           </div>
 
           <div>
-            <h3 className="mb-3 text-sm font-medium">{barTitle}</h3>
+            <h3 className="mb-3 text-sm font-semibold text-foreground">{barTitle}</h3>
             {barData.length > 0 ? (
-              <div className="h-[180px] sm:h-[200px]">
+              <div className="h-[190px] sm:h-[210px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={barData}>
+                    <CartesianGrid
+                      vertical={false}
+                      strokeDasharray="3 3"
+                      stroke="var(--border)"
+                    />
                     <XAxis
                       dataKey="name"
-                      fontSize={10}
-                      tickMargin={5}
-                      angle={-45}
-                      textAnchor="end"
-                      height={50}
+                      fontSize={11}
+                      tickMargin={6}
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: "var(--muted-foreground)" }}
                     />
-                    <YAxis fontSize={10} tickFormatter={(v) => `R$${v}`} width={60} />
+                    <YAxis
+                      fontSize={11}
+                      tickFormatter={(v) => `R$${v}`}
+                      width={60}
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: "var(--muted-foreground)" }}
+                    />
                     <Tooltip
                       formatter={(v) => formatCurrency(Number(v))}
                       contentStyle={CHART_TOOLTIP_STYLE}
+                      cursor={{ fill: "var(--muted)", opacity: 0.4 }}
                     />
-                    <Bar dataKey="total" fill={barColor} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="total" fill={barColor} radius={[5, 5, 0, 0]} maxBarSize={36} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

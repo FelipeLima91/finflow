@@ -21,12 +21,11 @@ export function Footer() {
   ];
 
   return (
-    <footer className="w-full mt-auto py-6 border-t border-border bg-background">
-      <div className="mx-auto max-w-6xl px-4 flex flex-col items-center gap-4 sm:flex-row sm:justify-between">
-        {/* Texto principal */}
-        <p className="flex items-center gap-1 text-sm text-muted-foreground">
+    <footer className="w-full mt-auto border-t border-border/60 bg-background/50 py-5">
+      <div className="mx-auto max-w-6xl px-3 sm:px-4 md:px-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-between">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           Desenvolvido com{" "}
-          <Heart className="h-4 w-4 text-expense fill-expense animate-pulse" />{" "}
+          <Heart className="h-3.5 w-3.5 text-expense fill-expense" />{" "}
           por{" "}
           <a
             href="https://felipelima91.github.io/portfolio/"
@@ -38,18 +37,17 @@ export function Footer() {
           </a>
         </p>
 
-        {/* Links sociais */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           {links.map((link) => (
             <a
               key={link.label}
               href={link.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-muted-foreground hover:text-primary transition-colors"
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               title={link.label}
             >
-              <link.icon className="h-5 w-5" />
+              <link.icon className="h-4 w-4" />
               <span className="sr-only">{link.label}</span>
             </a>
           ))}

@@ -15,8 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FinFlow",
-  description: "FinFlow - Controle suas finanças",
+  title: "FinFlow — Finanças em Conjunto",
+  description:
+    "Gerenciador financeiro pessoal e conjunto, simples e eficiente para acompanhar entradas, saídas e metas.",
 };
 
 export const viewport: Viewport = {
@@ -32,7 +33,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="pt-BR" suppressHydrationWarning>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >

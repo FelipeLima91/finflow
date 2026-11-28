@@ -14,6 +14,12 @@ const MONTHS = [
   "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
 ];
 
+/** Chave "YYYY-MM" do mês atual no horário local. */
+export function currentMonthKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
 /** Chave "YYYY-MM" de uma data de transação. */
 export function monthKey(date: string): string {
   const d = parseLocalDate(date);
@@ -37,6 +43,20 @@ export function monthOptions(transacoes: Transaction[]): MonthOption[] {
     .map((value) => ({ value, label: monthLabel(value) }));
 }
 
+/**
+ * Período padrão ao abrir o app:
+ * 1) Mês atual, se tiver lançamentos nele
+ * 2) Mês mais recente com lançamentos
+ * 3) "all" quando não há lançamentos
+ */
+export function defaultPeriod(transacoes: Transaction[]): Period {
+  const options = monthOptions(transacoes);
+  if (options.length === 0) return "all";
+  const curr = currentMonthKey();
+  if (options.some((o) => o.value === curr)) return curr;
+  return options[0].value;
+}
+
 export function filterByPeriod(transacoes: Transaction[], period: Period): Transaction[] {
   if (period === "all") return transacoes;
   return transacoes.filter((t) => monthKey(t.date) === period);
@@ -55,6 +75,53 @@ export function previousPeriod(period: Period): string | null {
 export function percentChange(current: number, previous: number): number | null {
   if (previous === 0) return null;
   return ((current - previous) / previous) * 100;
+}
+
+/**
+ * Soma N meses a uma data local ("YYYY-MM-DDTHH:mm:ss" ou "YYYY-MM-DD"),
+ * limitando ao último dia do mês destino (ex: 31/01 + 1 mês -> 28/02).
+ */
+export function addMonthsClamped(dateStr: string, monthsToAdd: number): string {
+  const [datePart, timePart = "12:00:00"] = dateStr.split("T");
+  const [y, m, d] = datePart.split("-").map(Number);
+  const targetMonthIndex = m - 1 + monthsToAdd;
+  const targetYear = y + Math.floor(targetMonthIndex / 12);
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const lastDayOfTargetMonth = new Date(targetYear, normalizedMonth + 1, 0).getDate();
+  const clampedDay = Math.min(d, lastDayOfTargetMonth);
+
+  return `${targetYear}-${String(normalizedMonth + 1).padStart(2, "0")}-${String(
+    clampedDay
+  ).padStart(2, "0")}T${timePart}`;
+}
+
+/** Exporta transações para CSV compatível com Excel em PT-BR (BOM UTF-8 + `;`). */
+export function exportTransactionsCsv(transacoes: Transaction[], label: string): void {
+  const header = ["Data", "Descrição", "Categoria", "Tipo", "Valor", "Quem lançou"];
+  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+
+  const rows = transacoes.map((t) => {
+    const date = parseLocalDate(t.date).toLocaleDateString("pt-BR");
+    const typeLabel = t.type === "income" ? "Entrada" : "Saída";
+    const amount = Number(t.amount).toFixed(2).replace(".", ",");
+    const author =
+      t.author?.display_name || t.author?.email?.split("@")[0] || "—";
+    return [date, t.description, t.category, typeLabel, amount, author]
+      .map(escape)
+      .join(";");
+  });
+
+  const csv = "\uFEFF" + [header.map(escape).join(";"), ...rows].join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const safeLabel = label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  link.href = url;
+  link.download = `finflow-${safeLabel}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 // --- Agregações de dinheiro -------------------------------------------------

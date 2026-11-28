@@ -1,134 +1,585 @@
-'use client'
+"use client";
 
-import { useEffect, useState } from "react"
-import { supabase } from "@/lib/supabase"
-import { parseLocalDate } from "@/lib/utils"
-import { Transaction } from "@/types"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
-import { ArrowLeft } from "lucide-react"
-import Link from "next/link"
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  ArrowDownCircle,
+  ArrowLeft,
+  ArrowUpCircle,
+  BarChart3,
+  PieChart as PieChartIcon,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
+import {
+  BarChart,
+  Bar,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
-// Paleta coesa puxando pro azul de marca (alinhada ao design system)
-const COLORS = ['#2563eb', '#0891b2', '#7c3aed', '#10b981', '#f59e0b', '#ec4899']
+import { Header } from "@/components/header";
+import { Footer } from "@/components/footer";
+import { PeriodFilter } from "@/components/period-filter";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { supabase } from "@/lib/supabase";
+import { cn, parseLocalDate } from "@/lib/utils";
+import {
+  defaultPeriod,
+  filterByPeriod,
+  formatCurrency,
+  monthKey,
+  monthLabel,
+  monthOptions,
+  periodLabel,
+  sumBalance,
+  sumExpense,
+  sumIncome,
+  type Period,
+} from "@/lib/period";
+import {
+  LocalTransactionService,
+  SupabaseTransactionService,
+} from "@/services/transactionService";
+import { Transaction } from "@/types";
+
+const CHART_COLORS = [
+  "#2563eb",
+  "#0891b2",
+  "#10b981",
+  "#6366f1",
+  "#f59e0b",
+  "#ec4899",
+  "#14b8a6",
+  "#3b82f6",
+  "#ef4444",
+  "#84cc16",
+];
+
+const CHART_TOOLTIP_STYLE: React.CSSProperties = {
+  backgroundColor: "var(--popover)",
+  border: "1px solid var(--border)",
+  borderRadius: "10px",
+  color: "var(--popover-foreground)",
+  boxShadow: "var(--shadow-md)",
+  fontSize: "12px",
+};
 
 export default function DashboardPage() {
-  const [transacoes, setTransacoes] = useState<Transaction[]>([])
+  const router = useRouter();
+  const [transacoes, setTransacoes] = useState<Transaction[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isGuest, setIsGuest] = useState(false);
+  const [period, setPeriod] = useState<Period>("all");
+  const [categoryTab, setCategoryTab] = useState<"expense" | "income">("expense");
 
-  // Busca os dados (igualzinho a home)
   useEffect(() => {
-    async function fetchData() {
-      const { data } = await supabase.from("transactions").select('*')
-      setTransacoes((data as Transaction[]) || [])
+    async function load() {
+      const guestMode = localStorage.getItem("isGuest") === "true";
+      if (guestMode) {
+        setIsGuest(true);
+        const data = await LocalTransactionService.getAll();
+        const list = data || [];
+        setTransacoes(list);
+        setPeriod(defaultPeriod(list));
+        setIsLoading(false);
+        return;
+      }
+
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session) {
+        router.replace("/login");
+        return;
+      }
+
+      const data = await SupabaseTransactionService.getAll();
+      const list = data || [];
+      setTransacoes(list);
+      setPeriod(defaultPeriod(list));
+      setIsLoading(false);
     }
-    fetchData()
-  }, [])
+    load();
+  }, [router]);
 
-  // --- LÓGICA DO GRÁFICO DE PIZZA (Gastos por Categoria) ---
-  const dadosPizza = transacoes
-    .filter(t => t.type === 'expense') // Só queremos despesas
-    .reduce((acc, curr) => {
-      // Procura se a categoria já existe no acumulador
-      const found = acc.find(item => item.name === curr.category)
-      if (found) {
-        found.value += Number(curr.amount)
-      } else {
-        acc.push({ name: curr.category, value: Number(curr.amount) })
-      }
-      return acc
-    }, [] as { name: string, value: number }[])
+  const handleGuestLogout = () => {
+    localStorage.removeItem("isGuest");
+    localStorage.removeItem("finflow_guest_transactions");
+    localStorage.removeItem("finflow_guest_session_start");
+    router.replace("/login");
+  };
 
-  // --- LÓGICA DO GRÁFICO DE BARRAS (Gastos por Dia) ---
-  // Pega os últimos 7 dias ou agrupa tudo
-  const dadosBarras = transacoes
-    .filter(t => t.type === 'expense')
-    .reduce((acc, curr) => {
-      // Formata a data para "Dia/Mês" (ex: 18/01)
-      const dataFormatada = parseLocalDate(curr.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
-      
-      const found = acc.find(item => item.name === dataFormatada)
-      if (found) {
-        found.total += Number(curr.amount)
-      } else {
-        acc.push({ name: dataFormatada, total: Number(curr.amount) })
-      }
-      return acc
-    }, [] as { name: string, total: number }[])
-    // Ordena por data (opcional, mas bom pra timeline)
-    .reverse() 
+  const mesesDisponiveis = useMemo(() => monthOptions(transacoes), [transacoes]);
+  const transacoesDoPeriodo = useMemo(
+    () => filterByPeriod(transacoes, period),
+    [transacoes, period]
+  );
+
+  const totalEntradas = useMemo(
+    () => sumIncome(transacoesDoPeriodo),
+    [transacoesDoPeriodo]
+  );
+  const totalSaidas = useMemo(
+    () => sumExpense(transacoesDoPeriodo),
+    [transacoesDoPeriodo]
+  );
+  const saldoAtual = useMemo(
+    () => sumBalance(transacoesDoPeriodo),
+    [transacoesDoPeriodo]
+  );
+  const taxaPoupanca =
+    totalEntradas > 0 ? (saldoAtual / totalEntradas) * 100 : null;
+
+  // Categorias (Saídas ou Entradas)
+  const dadosCategorias = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of transacoesDoPeriodo) {
+      if (t.type !== categoryTab) continue;
+      map.set(t.category, (map.get(t.category) ?? 0) + Number(t.amount));
+    }
+    return Array.from(map.entries())
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [transacoesDoPeriodo, categoryTab]);
+
+  const totalCategoria = categoryTab === "expense" ? totalSaidas : totalEntradas;
+
+  // Fluxo por dia (Entradas vs Saídas nos últimos dias com movimentação)
+  const dadosDiarios = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; name: string; entradas: number; saidas: number }
+    >();
+    for (const t of transacoesDoPeriodo) {
+      const d = parseLocalDate(t.date);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}-${String(d.getDate()).padStart(2, "0")}`;
+      const name = d.toLocaleDateString("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+      });
+      const entry = map.get(key) ?? { key, name, entradas: 0, saidas: 0 };
+      if (t.type === "income") entry.entradas += Number(t.amount);
+      else entry.saidas += Number(t.amount);
+      map.set(key, entry);
+    }
+    return Array.from(map.values())
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .slice(-14);
+  }, [transacoesDoPeriodo]);
+
+  // Evolução mensal (últimos 6 meses)
+  const dadosMensais = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; name: string; entradas: number; saidas: number }
+    >();
+    for (const t of transacoes) {
+      const key = monthKey(t.date);
+      const entry = map.get(key) ?? {
+        key,
+        name: monthLabel(key),
+        entradas: 0,
+        saidas: 0,
+      };
+      if (t.type === "income") entry.entradas += Number(t.amount);
+      else entry.saidas += Number(t.amount);
+      map.set(key, entry);
+    }
+    return Array.from(map.values())
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .slice(-6);
+  }, [transacoes]);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex flex-col bg-background">
+        <Header isGuest={isGuest} onGuestLogout={handleGuestLogout} />
+        <main className="flex-1 px-3 py-6 sm:px-4 md:px-8 md:py-8">
+          <div className="mx-auto max-w-6xl space-y-6">
+            <Skeleton className="h-9 w-64" />
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Skeleton className="h-24 rounded-xl" />
+              <Skeleton className="h-24 rounded-xl" />
+              <Skeleton className="h-24 rounded-xl" />
+              <Skeleton className="h-24 rounded-xl" />
+            </div>
+            <div className="grid gap-6 md:grid-cols-2">
+              <Skeleton className="h-[360px] rounded-xl" />
+              <Skeleton className="h-[360px] rounded-xl" />
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
-    <main className="min-h-screen bg-background p-4 md:p-8">
-      <div className="mx-auto max-w-6xl space-y-8">
+    <div className="min-h-screen flex flex-col bg-background">
+      <Header isGuest={isGuest} onGuestLogout={handleGuestLogout} />
 
-        {/* Cabeçalho com botão de voltar */}
-        <div className="flex items-center gap-3">
-          <Link href="/" className="p-2 hover:bg-accent text-foreground rounded-lg transition-colors">
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">Relatórios & Gráficos</h1>
-        </div>
+      <main className="flex-1 px-3 py-6 sm:px-4 md:px-8 md:py-8">
+        <div className="mx-auto max-w-6xl space-y-6">
+          {/* Cabeçalho da página + filtro de período */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              <Button variant="outline" size="icon-sm" asChild>
+                <Link href="/" aria-label="Voltar para visão geral">
+                  <ArrowLeft className="h-4 w-4" />
+                </Link>
+              </Button>
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+                  Relatórios & Gráficos
+                </h1>
+                <p className="text-xs sm:text-sm text-muted-foreground">
+                  Análise detalhada · {periodLabel(period)}
+                </p>
+              </div>
+            </div>
 
-        <div className="grid gap-8 md:grid-cols-2">
-          
-          {/* GRÁFICO 1: PIZZA (Categorias) */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Para onde vai meu dinheiro?</CardTitle>
-            </CardHeader>
-            <CardContent className="h-[300px]">
-              {dadosPizza.length > 0 ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={dadosPizza}
-                      cx="50%"
-                      cy="50%"
-                      outerRadius={80}
-                      fill="#8884d8"
-                      dataKey="value"
-                      label={({name, percent}) => `${name} ${(percent ? percent * 100 : 0).toFixed(0)}%`}
-                    >
-                      {dadosPizza.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(value) => `R$ ${value}`} />
-                  </PieChart>
-                </ResponsiveContainer>
+            <PeriodFilter
+              value={period}
+              onChange={setPeriod}
+              options={mesesDisponiveis}
+            />
+          </div>
+
+          {/* Faixa rápida de KPIs */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+            <div className="surface-card p-4">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Entradas</span>
+                <ArrowUpCircle className="h-4 w-4 text-income" />
+              </div>
+              <p className="mt-2 text-lg sm:text-xl font-bold tabular-nums text-income">
+                {formatCurrency(totalEntradas)}
+              </p>
+            </div>
+
+            <div className="surface-card p-4">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Saídas</span>
+                <ArrowDownCircle className="h-4 w-4 text-expense" />
+              </div>
+              <p className="mt-2 text-lg sm:text-xl font-bold tabular-nums text-expense">
+                {formatCurrency(totalSaidas)}
+              </p>
+            </div>
+
+            <div className="surface-card p-4">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Saldo</span>
+                <Wallet className="h-4 w-4 text-primary" />
+              </div>
+              <p
+                className={cn(
+                  "mt-2 text-lg sm:text-xl font-bold tabular-nums",
+                  saldoAtual >= 0 ? "text-foreground" : "text-expense"
+                )}
+              >
+                {formatCurrency(saldoAtual)}
+              </p>
+            </div>
+
+            <div className="surface-card p-4">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Taxa de poupança</span>
+                <TrendingUp className="h-4 w-4 text-primary" />
+              </div>
+              <p
+                className={cn(
+                  "mt-2 text-lg sm:text-xl font-bold tabular-nums",
+                  taxaPoupanca === null
+                    ? "text-muted-foreground"
+                    : taxaPoupanca >= 0
+                    ? "text-income"
+                    : "text-expense"
+                )}
+              >
+                {taxaPoupanca !== null
+                  ? `${taxaPoupanca.toFixed(1).replace(".", ",")}%`
+                  : "—"}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            {/* GRÁFICO 1: DISTRIBUIÇÃO POR CATEGORIA */}
+            <div className="surface-card p-5 md:p-6 flex flex-col">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <PieChartIcon className="h-4 w-4 text-primary" />
+                  <h2 className="text-base font-semibold text-foreground">
+                    Por categoria
+                  </h2>
+                </div>
+
+                <div
+                  role="radiogroup"
+                  aria-label="Tipo de categoria"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border/60 bg-muted/60 p-0.5"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={categoryTab === "expense"}
+                    onClick={() => setCategoryTab("expense")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
+                      categoryTab === "expense"
+                        ? "bg-card text-expense shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Saídas
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={categoryTab === "income"}
+                    onClick={() => setCategoryTab("income")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
+                      categoryTab === "income"
+                        ? "bg-card text-income shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Entradas
+                  </button>
+                </div>
+              </div>
+
+              {dadosCategorias.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-[190px_1fr] gap-4 items-center flex-1">
+                  <div className="h-[220px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={dadosCategorias}
+                          cx="50%"
+                          cy="50%"
+                          outerRadius="82%"
+                          innerRadius="54%"
+                          paddingAngle={2}
+                          dataKey="value"
+                        >
+                          {dadosCategorias.map((_, index) => (
+                            <Cell
+                              key={`cell-${index}`}
+                              fill={CHART_COLORS[index % CHART_COLORS.length]}
+                              stroke="var(--card)"
+                              strokeWidth={2}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(value) => formatCurrency(Number(value))}
+                          contentStyle={CHART_TOOLTIP_STYLE}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <ul className="space-y-2 max-h-[240px] overflow-y-auto pr-1">
+                    {dadosCategorias.map((item, i) => {
+                      const pct =
+                        totalCategoria > 0
+                          ? (item.value / totalCategoria) * 100
+                          : 0;
+                      return (
+                        <li
+                          key={item.name}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{
+                                backgroundColor:
+                                  CHART_COLORS[i % CHART_COLORS.length],
+                              }}
+                            />
+                            <span className="truncate font-medium text-foreground">
+                              {item.name}
+                            </span>
+                          </div>
+                          <div className="shrink-0 text-right tabular-nums">
+                            <span className="font-semibold text-foreground">
+                              {formatCurrency(item.value)}
+                            </span>
+                            <span className="ml-1.5 text-muted-foreground">
+                              ({pct.toFixed(0)}%)
+                            </span>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               ) : (
-                <div className="h-full flex items-center justify-center text-muted-foreground">
-                  Sem dados de despesas ainda.
+                <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                  Sem {categoryTab === "expense" ? "despesas" : "entradas"} neste período.
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
 
-          {/* GRÁFICO 2: BARRAS (Por Dia) */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Gastos por Dia</CardTitle>
-            </CardHeader>
-            <CardContent className="h-[300px]">
-              {dadosBarras.length > 0 ? (
+            {/* GRÁFICO 2: FLUXO DIÁRIO */}
+            <div className="surface-card p-5 md:p-6 flex flex-col">
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="h-4 w-4 text-primary" />
+                  <h2 className="text-base font-semibold text-foreground">
+                    Fluxo por dia
+                  </h2>
+                </div>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-income" />
+                    Entradas
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-expense" />
+                    Saídas
+                  </span>
+                </div>
+              </div>
+
+              {dadosDiarios.length > 0 ? (
+                <div className="h-[240px] flex-1">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={dadosDiarios}>
+                      <CartesianGrid
+                        vertical={false}
+                        strokeDasharray="3 3"
+                        stroke="var(--border)"
+                      />
+                      <XAxis
+                        dataKey="name"
+                        fontSize={11}
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: "var(--muted-foreground)" }}
+                      />
+                      <YAxis
+                        fontSize={11}
+                        tickFormatter={(value) => `R$${value}`}
+                        width={56}
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: "var(--muted-foreground)" }}
+                      />
+                      <Tooltip
+                        formatter={(value, name) => [
+                          formatCurrency(Number(value)),
+                          name === "entradas" ? "Entradas" : "Saídas",
+                        ]}
+                        contentStyle={CHART_TOOLTIP_STYLE}
+                        cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+                      />
+                      <Bar
+                        dataKey="entradas"
+                        fill="var(--income)"
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={24}
+                      />
+                      <Bar
+                        dataKey="saidas"
+                        fill="var(--expense)"
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={24}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+                  Sem movimentações neste período.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* GRÁFICO 3: EVOLUÇÃO MENSAL (quando há mais de 1 mês) */}
+          {dadosMensais.length > 1 && (
+            <div className="surface-card p-5 md:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-primary" />
+                  <h2 className="text-base font-semibold text-foreground">
+                    Evolução mensal
+                  </h2>
+                </div>
+                <span className="text-xs text-muted-foreground">
+                  Últimos {dadosMensais.length} meses com registro
+                </span>
+              </div>
+
+              <div className="h-[240px]">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={dadosBarras}>
-                    <XAxis dataKey="name" fontSize={12} />
-                    <YAxis fontSize={12} tickFormatter={(value) => `R$${value}`}/>
-                    <Tooltip formatter={(value) => [`R$ ${value}`, 'Gasto']} />
-                    <Bar dataKey="total" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                  <BarChart data={dadosMensais}>
+                    <CartesianGrid
+                      vertical={false}
+                      strokeDasharray="3 3"
+                      stroke="var(--border)"
+                    />
+                    <XAxis
+                      dataKey="name"
+                      fontSize={11}
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: "var(--muted-foreground)" }}
+                    />
+                    <YAxis
+                      fontSize={11}
+                      tickFormatter={(value) => `R$${value}`}
+                      width={60}
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: "var(--muted-foreground)" }}
+                    />
+                    <Tooltip
+                      formatter={(value, name) => [
+                        formatCurrency(Number(value)),
+                        name === "entradas" ? "Entradas" : "Saídas",
+                      ]}
+                      contentStyle={CHART_TOOLTIP_STYLE}
+                      cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+                    />
+                    <Bar
+                      dataKey="entradas"
+                      fill="var(--income)"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={32}
+                    />
+                    <Bar
+                      dataKey="saidas"
+                      fill="var(--expense)"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={32}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
-              ) : (
-                <div className="h-full flex items-center justify-center text-muted-foreground">
-                  Sem dados de despesas ainda.
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
+              </div>
+            </div>
+          )}
         </div>
-      </div>
-    </main>
-  )
+      </main>
+
+      <Footer />
+    </div>
+  );
 }

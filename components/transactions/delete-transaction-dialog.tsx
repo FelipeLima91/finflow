@@ -34,7 +34,7 @@ export function DeleteTransactionDialog({
           <AlertDialogCancel>Cancelar</AlertDialogCancel>
           <AlertDialogAction
             onClick={onConfirm}
-            className="bg-rose-600 hover:bg-rose-700"
+            className="bg-destructive text-white hover:bg-destructive/90"
           >
             Excluir
           </AlertDialogAction>

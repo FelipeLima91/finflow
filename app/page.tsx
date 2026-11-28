@@ -6,7 +6,11 @@ import { SummaryCards } from "@/components/summary-cards";
 import { TransactionList } from "@/components/transaction-list";
 import { PeriodFilter } from "@/components/period-filter";
 import { MemberSummary } from "@/components/member-summary";
+import { CategoryBreakdown } from "@/components/category-breakdown";
+import { RecurringModal } from "@/components/recurring-modal";
 import {
+  currentMonthKey,
+  defaultPeriod,
   filterByPeriod,
   monthOptions,
   periodLabel,
@@ -15,53 +19,136 @@ import {
 } from "@/lib/period";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/lib/supabase";
-import { Transaction } from "@/types";
+import { CategoryBudget, RecurringTemplate, Transaction } from "@/types";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { LocalTransactionService, SupabaseTransactionService, TransactionService } from "@/services/transactionService";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  LocalTransactionService,
+  SupabaseTransactionService,
+  TransactionService,
+} from "@/services/transactionService";
+import {
+  createRecurringTemplate,
+  deleteBudget,
+  deleteRecurringTemplate,
+  getBudgets,
+  getRecurringTemplates,
+  upsertBudget,
+} from "@/services/householdExtrasService";
 import { Button } from "@/components/ui/button";
-import { LogOut } from "lucide-react";
+import { Clock, LogOut, X } from "lucide-react";
 
 export default function Home() {
   const router = useRouter();
   const [transacoes, setTransacoes] = useState<Transaction[]>([]);
+  const [budgets, setBudgets] = useState<CategoryBudget[]>([]);
+  const [recurringTemplates, setRecurringTemplates] = useState<RecurringTemplate[]>([]);
+  const [recurringOpen, setRecurringOpen] = useState(false);
   const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const [period, setPeriod] = useState<Period>("all");
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const hasInitializedPeriod = useRef(false);
 
   // Meses disponíveis, derivados das transações existentes
   const mesesDisponiveis = useMemo(() => monthOptions(transacoes), [transacoes]);
 
-  // Transações do período selecionado e do período anterior (para o comparativo)
+  // Transações do período selecionado e do período anterior
   const transacoesDoPeriodo = useMemo(
     () => filterByPeriod(transacoes, period),
     [transacoes, period]
   );
 
+  // Filtro opcional por membro (clicando no card Por pessoa)
+  const transacoesVisiveis = useMemo(() => {
+    if (!selectedMemberId) return transacoesDoPeriodo;
+    return transacoesDoPeriodo.filter(
+      (t) => (t.author?.id ?? t.user_id ?? "desconhecido") === selectedMemberId
+    );
+  }, [transacoesDoPeriodo, selectedMemberId]);
+
+  const selectedMemberName = useMemo(() => {
+    if (!selectedMemberId) return null;
+    const match = transacoesDoPeriodo.find(
+      (t) => (t.author?.id ?? t.user_id ?? "desconhecido") === selectedMemberId
+    );
+    return (
+      match?.author?.display_name ||
+      match?.author?.email?.split("@")[0] ||
+      "Membro"
+    );
+  }, [transacoesDoPeriodo, selectedMemberId]);
+
   const periodoAnterior = useMemo(() => previousPeriod(period), [period]);
 
-  const transacoesAnteriores = useMemo(
-    () => (periodoAnterior ? filterByPeriod(transacoes, periodoAnterior) : []),
-    [transacoes, periodoAnterior]
-  );
-  
+  const transacoesAnteriores = useMemo(() => {
+    const base = periodoAnterior ? filterByPeriod(transacoes, periodoAnterior) : [];
+    if (!selectedMemberId) return base;
+    return base.filter(
+      (t) => (t.author?.id ?? t.user_id ?? "desconhecido") === selectedMemberId
+    );
+  }, [transacoes, periodoAnterior, selectedMemberId]);
+
+  // Quantidade de contas fixas pendentes no mês ativo/atual
+  const pendingRecurringCount = useMemo(() => {
+    const effectiveMonth = period === "all" ? currentMonthKey() : period;
+    const existingKeys = new Set(
+      transacoes
+        .filter((t) => t.date.startsWith(effectiveMonth))
+        .map((t) => `${t.type}::${t.description.trim().toLowerCase()}`)
+    );
+    return recurringTemplates.filter(
+      (tpl) =>
+        tpl.active &&
+        !existingKeys.has(
+          `${tpl.type}::${tpl.description.trim().toLowerCase()}`
+        )
+    ).length;
+  }, [recurringTemplates, transacoes, period]);
+
   // Serviço dinâmico (será definido no useEffect)
   const [service, setService] = useState<TransactionService | null>(null);
 
-  async function fetchTransacoes(svc: TransactionService) {
+  const fetchTransacoes = useCallback(async (svc: TransactionService) => {
     const data = await svc.getAll();
-    setTransacoes(data || []);
+    const list = data || [];
+    setTransacoes(list);
+    if (!hasInitializedPeriod.current) {
+      hasInitializedPeriod.current = true;
+      setPeriod(defaultPeriod(list));
+    }
+  }, []);
+
+  const fetchExtras = useCallback(async (guest: boolean) => {
+    const [bRes, rRes] = await Promise.all([
+      getBudgets(guest),
+      getRecurringTemplates(guest),
+    ]);
+    setBudgets(bRes.items);
+    setRecurringTemplates(rRes.items);
+  }, []);
+
+  async function handleSalvar(dadosDoFormulario: Omit<Transaction, "id">) {
+    if (!service) return;
+
+    try {
+      await service.create(dadosDoFormulario);
+      await fetchTransacoes(service);
+    } catch (error) {
+      console.error(error);
+      alert("Erro ao salvar");
+    }
   }
 
-  async function handleSalvar(dadosDoFormulario: any) {
+  async function handleSalvarVarias(items: Omit<Transaction, "id">[]) {
     if (!service) return;
-    
+
     try {
-        await service.create(dadosDoFormulario);
-        await fetchTransacoes(service);
+      await service.createMany(items);
+      await fetchTransacoes(service);
     } catch (error) {
-        console.error(error);
-        alert("Erro ao salvar");
+      console.error(error);
+      alert("Erro ao salvar lançamentos");
     }
   }
 
@@ -75,38 +162,62 @@ export default function Home() {
     if (!service) return;
 
     try {
-        await service.update(id, transaction);
-        await fetchTransacoes(service);
+      await service.update(id, transaction);
+      await fetchTransacoes(service);
     } catch (error) {
-        console.error(error);
-        alert("Erro ao atualizar a transação");
+      console.error(error);
+      alert("Erro ao atualizar a transação");
     }
+  }
+
+  async function handleSaveBudget(category: string, monthlyLimit: number) {
+    await upsertBudget(isGuest, category, monthlyLimit);
+    await fetchExtras(isGuest);
+  }
+
+  async function handleDeleteBudget(id: string) {
+    await deleteBudget(isGuest, id);
+    await fetchExtras(isGuest);
+  }
+
+  async function handleCreateRecurring(
+    tpl: Omit<RecurringTemplate, "id" | "active">
+  ) {
+    await createRecurringTemplate(isGuest, tpl);
+    await fetchExtras(isGuest);
+  }
+
+  async function handleDeleteRecurring(id: string) {
+    await deleteRecurringTemplate(isGuest, id);
+    await fetchExtras(isGuest);
   }
 
   const handleLogout = async () => {
     if (isGuest) {
-        localStorage.removeItem("isGuest");
-        localStorage.removeItem("finflow_guest_transactions");
-        localStorage.removeItem("finflow_guest_session_start");
-        router.replace("/login");
+      localStorage.removeItem("isGuest");
+      localStorage.removeItem("finflow_guest_transactions");
+      localStorage.removeItem("finflow_guest_session_start");
+      router.replace("/login");
     } else {
-        await supabase.auth.signOut();
-        router.replace("/login");
+      await supabase.auth.signOut();
+      router.replace("/login");
     }
   };
 
   useEffect(() => {
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
     async function checkUser() {
       // 1. Verifica se é visitante
       const guestMode = localStorage.getItem("isGuest") === "true";
-      
+
       if (guestMode) {
-          setIsGuest(true);
-          const svc = LocalTransactionService;
-          setService(svc);
-          await fetchTransacoes(svc);
-          setIsLoadingUser(false);
-          return;
+        setIsGuest(true);
+        const svc = LocalTransactionService;
+        setService(svc);
+        await Promise.all([fetchTransacoes(svc), fetchExtras(true)]);
+        setIsLoadingUser(false);
+        return;
       }
 
       // 2. Verifica se é usuário logado
@@ -119,107 +230,203 @@ export default function Home() {
       } else {
         const svc = SupabaseTransactionService;
         setService(svc);
-        await fetchTransacoes(svc);
+        await Promise.all([fetchTransacoes(svc), fetchExtras(false)]);
         setIsLoadingUser(false);
+
+        // Sincronização em tempo real entre os membros da conta conjunta
+        channel = supabase
+          .channel("finflow-transactions-realtime")
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "transactions" },
+            () => {
+              fetchTransacoes(svc);
+            }
+          )
+          .subscribe();
       }
     }
     checkUser();
-  }, [router]);
+
+    return () => {
+      if (channel) {
+        supabase.removeChannel(channel);
+      }
+    };
+  }, [router, fetchTransacoes, fetchExtras]);
 
   if (isLoadingUser) {
     return (
-      <main className="min-h-screen w-full bg-background p-4 md:p-8 overflow-x-hidden">
-        <div className="mx-auto max-w-6xl space-y-8">
-          <div className="flex items-center justify-between">
+      <div className="min-h-screen flex flex-col bg-background">
+        <div className="h-16 border-b border-border/70 bg-background/85 px-4 md:px-8 flex items-center">
+          <div className="mx-auto w-full max-w-6xl flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <Skeleton className="h-11 w-11 rounded-xl" />
-              <div className="space-y-2">
-                <Skeleton className="h-5 w-32" />
-                <Skeleton className="h-3 w-48" />
-              </div>
+              <Skeleton className="h-9 w-9 rounded-xl" />
+              <Skeleton className="h-5 w-24" />
             </div>
-            <Skeleton className="h-9 w-20" />
-          </div>
-          {/* Skeleton dos Cards de Resumo */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Skeleton className="h-[88px] rounded-xl" />
-            <Skeleton className="h-[88px] rounded-xl" />
-            <Skeleton className="h-[88px] rounded-xl" />
-          </div>
-
-          {/* Skeleton do Formulário e da Tabela */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div>
-              <Skeleton className="h-[400px] w-full rounded-xl" />
-            </div>
-            <div className="md:col-span-2">
-              <Skeleton className="h-[400px] w-full rounded-xl" />
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-8 w-24 rounded-full" />
+              <Skeleton className="h-8 w-8 rounded-md" />
+              <Skeleton className="h-8 w-16 rounded-md" />
             </div>
           </div>
         </div>
-      </main>
+
+        <main className="flex-1 px-3 py-6 sm:px-4 md:px-8 md:py-8">
+          <div className="mx-auto max-w-6xl space-y-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <Skeleton className="h-7 w-44" />
+              <Skeleton className="h-9 w-72 rounded-lg" />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <Skeleton className="lg:col-span-5 h-[160px] rounded-2xl" />
+              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Skeleton className="h-[160px] rounded-2xl" />
+                <Skeleton className="h-[160px] rounded-2xl" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-4">
+                <Skeleton className="h-[420px] w-full rounded-2xl" />
+              </div>
+              <div className="lg:col-span-8">
+                <Skeleton className="h-[420px] w-full rounded-2xl" />
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
     );
   }
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
-      <main className="flex-1 p-3 sm:p-4 md:p-8">
-        <div className="mx-auto max-w-6xl space-y-8">
-          {/* CABEÇALHO */}
-          <div className="flex flex-col gap-4">
-            <Header isGuest={isGuest} />
-            {isGuest && (
-                <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 px-4 py-2.5 rounded-xl flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center text-sm">
-                    <span>
-                        <strong className="font-semibold">Modo Visitante:</strong> Seus dados são salvos apenas neste navegador e expiram em 24h.
-                    </span>
-                    <Button variant="outline" size="sm" onClick={handleLogout} className="shrink-0 border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-100 h-8">
-                        <LogOut className="mr-2 h-3 w-3" /> Sair
-                    </Button>
-                </div>
-            )}
-          </div>
+      <Header
+        isGuest={isGuest}
+        onGuestLogout={handleLogout}
+        onProfileUpdated={() => service && fetchTransacoes(service)}
+      />
 
-          {/* FILTRO DE PERÍODO — controla cards, lista e resumo por pessoa */}
-          <PeriodFilter
-            value={period}
-            onChange={setPeriod}
-            options={mesesDisponiveis}
-          />
+      <main className="flex-1 px-3 py-6 sm:px-4 md:px-8 md:py-8">
+        <div className="mx-auto max-w-6xl space-y-6">
+          {isGuest && (
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-amber-300/60 dark:border-amber-700/50 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-2.5 text-sm text-amber-900 dark:text-amber-200">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  <strong className="font-semibold">Modo Visitante:</strong>{" "}
+                  Seus dados ficam salvos apenas neste navegador e expiram em 24h.
+                </span>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleLogout}
+                className="shrink-0 self-start sm:self-auto border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-100 h-8"
+              >
+                <LogOut className="mr-1.5 h-3.5 w-3.5" /> Sair
+              </Button>
+            </div>
+          )}
+
+          {/* BARRA DE CONTEXTO + FILTRO DE PERÍODO */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+                  Visão geral
+                </h1>
+                <p className="text-xs sm:text-sm text-muted-foreground">
+                  {periodLabel(period)} · {transacoesVisiveis.length}{" "}
+                  {transacoesVisiveis.length === 1 ? "lançamento" : "lançamentos"}
+                </p>
+              </div>
+
+              {selectedMemberName && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMemberId(null)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
+                >
+                  <span>Pessoa: {selectedMemberName}</span>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <PeriodFilter
+              value={period}
+              onChange={(p) => {
+                setPeriod(p);
+                setSelectedMemberId(null);
+              }}
+              options={mesesDisponiveis}
+            />
+          </div>
 
           {/* CARDS DE RESUMO */}
           <SummaryCards
-            transacoes={transacoesDoPeriodo}
+            transacoes={transacoesVisiveis}
             previousTransacoes={transacoesAnteriores}
             periodLabel={periodLabel(period)}
             previousLabel={periodoAnterior ? periodLabel(periodoAnterior) : null}
           />
 
           {/* ÁREA PRINCIPAL: FORMULÁRIO E TABELA */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-            {/* COLUNA DA ESQUERDA: NOVA TRANSAÇÃO - 1/3 */}
-            <div className="space-y-6">
-              <div className="surface-card p-5 md:p-6">
-                <NewTransactionForm onSave={handleSalvar} />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* COLUNA DA ESQUERDA: NOVA TRANSAÇÃO + MAIORES GASTOS + POR PESSOA */}
+            <div className="lg:col-span-4 space-y-6">
+              <div className="surface-card rounded-2xl p-5 md:p-6">
+                <NewTransactionForm
+                  onSave={handleSalvar}
+                  onSaveMany={handleSalvarVarias}
+                  onSaveRecurring={handleCreateRecurring}
+                />
               </div>
+              <CategoryBreakdown
+                transacoes={transacoesVisiveis}
+                periodLabel={periodLabel(period)}
+                budgets={budgets}
+                onSaveBudget={handleSaveBudget}
+                onDeleteBudget={handleDeleteBudget}
+              />
               <MemberSummary
                 transacoes={transacoesDoPeriodo}
                 periodLabel={periodLabel(period)}
+                selectedMemberId={selectedMemberId}
+                onSelectMember={setSelectedMemberId}
               />
             </div>
 
-            {/* COLUNA DA DIREITA: HISTÓRICO - 2/3 */}
-            <div className="md:col-span-2 min-w-0 surface-card p-5 md:p-6">
+            {/* COLUNA DA DIREITA: HISTÓRICO */}
+            <div className="lg:col-span-8 min-w-0 surface-card rounded-2xl p-5 md:p-6">
               <TransactionList
-                transacoes={transacoesDoPeriodo}
+                transacoes={transacoesVisiveis}
+                periodLabel={periodLabel(period)}
                 onDelete={handleExcluir}
                 onUpdate={handleUpdate}
-                limit={7}
+                onOpenRecurring={() => setRecurringOpen(true)}
+                pendingRecurringCount={pendingRecurringCount}
+                limit={8}
               />
             </div>
           </div>
         </div>
       </main>
+
+      <RecurringModal
+        open={recurringOpen}
+        onOpenChange={setRecurringOpen}
+        templates={recurringTemplates}
+        targetPeriod={period}
+        allTransactions={transacoes}
+        onCreateTemplate={handleCreateRecurring}
+        onDeleteTemplate={handleDeleteRecurring}
+        onApplyPending={handleSalvarVarias}
+      />
+
       <Footer />
     </div>
   );

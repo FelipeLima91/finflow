@@ -65,6 +65,7 @@
 }
 
 :root {
+  color-scheme: light;
   /* Raio um pouco mais enxuto, estilo produto moderno */
   --radius: 0.625rem;
 
@@ -118,6 +119,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.129 0.042 264.695);
   --foreground: oklch(0.984 0.003 247.858);
   --card: oklch(0.208 0.042 265.755);
@@ -179,5 +181,66 @@
 }
 
 @utility surface-card {
-  @apply bg-card text-card-foreground rounded-xl border border-border shadow-sm;
+  @apply bg-card text-card-foreground rounded-xl border border-border/80 shadow-sm;
+}
+
+@keyframes finflow-bubble {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(18px, -28px, 0) scale(1.04);
+  }
+  66% {
+    transform: translate3d(-14px, -52px, 0) scale(0.97);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes finflow-bubble-reverse {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(-20px, 24px, 0) scale(0.96);
+  }
+  66% {
+    transform: translate3d(16px, -22px, 0) scale(1.05);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes finflow-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0px);
+  }
+}
+
+.animate-finflow-bubble {
+  animation: finflow-bubble 16s ease-in-out infinite;
+}
+
+.animate-finflow-bubble-slow {
+  animation: finflow-bubble-reverse 22s ease-in-out infinite;
+}
+
+.animate-finflow-fade-up {
+  animation: finflow-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-finflow-bubble,
+  .animate-finflow-bubble-slow,
+  .animate-finflow-fade-up {
+    animation: none !important;
+  }
 }

@@ -4,6 +4,7 @@ import { Transaction } from "@/types";
 export interface TransactionService {
   getAll: () => Promise<Transaction[]>;
   create: (data: Omit<Transaction, "id">) => Promise<void>;
+  createMany: (data: Omit<Transaction, "id">[]) => Promise<void>;
   update: (id: string, data: Partial<Transaction>) => Promise<void>;
   delete: (id: string) => Promise<void>;
 }
@@ -14,44 +15,52 @@ const GUEST_SESSION_KEY = "finflow_guest_session_start";
 export const LocalTransactionService: TransactionService = {
   getAll: async () => {
     // Simula delay de rede
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
     // Verifica expiração (24h)
     const sessionStart = localStorage.getItem(GUEST_SESSION_KEY);
     if (sessionStart) {
-        const diff = Date.now() - Number(sessionStart);
-        if (diff > 24 * 60 * 60 * 1000) {
-            localStorage.removeItem(LOCAL_STORAGE_KEY);
-            localStorage.removeItem(GUEST_SESSION_KEY);
-            return [];
-        }
+      const diff = Date.now() - Number(sessionStart);
+      if (diff > 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(LOCAL_STORAGE_KEY);
+        localStorage.removeItem(GUEST_SESSION_KEY);
+        return [];
+      }
     } else {
-        localStorage.setItem(GUEST_SESSION_KEY, Date.now().toString());
+      localStorage.setItem(GUEST_SESSION_KEY, Date.now().toString());
     }
 
     const data = localStorage.getItem(LOCAL_STORAGE_KEY);
-    return data ? JSON.parse(data) : [];
+    const list: Transaction[] = data ? JSON.parse(data) : [];
+    return list.sort((a, b) => b.date.localeCompare(a.date));
   },
 
   create: async (transaction) => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await LocalTransactionService.createMany([transaction]);
+  },
+
+  createMany: async (transactions) => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
     const current = await LocalTransactionService.getAll();
-    const newTransaction = {
-      ...transaction,
+    const created = transactions.map((t) => ({
+      ...t,
       id: crypto.randomUUID(),
-    };
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify([newTransaction, ...current]));
+    }));
+    const merged = [...created, ...current].sort((a, b) =>
+      b.date.localeCompare(a.date)
+    );
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
   },
 
   update: async (id, transaction) => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 200));
     const current = await LocalTransactionService.getAll();
     const updated = current.map((t) => (t.id === id ? { ...t, ...transaction } : t));
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
   },
 
   delete: async (id) => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 200));
     const current = await LocalTransactionService.getAll();
     const filtered = current.filter((t) => t.id !== id);
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(filtered));
@@ -78,16 +87,22 @@ export const SupabaseTransactionService: TransactionService = {
   },
 
   create: async (transaction) => {
+    await SupabaseTransactionService.createMany([transaction]);
+  },
+
+  createMany: async (transactions) => {
     const {
-        data: { user },
+      data: { user },
     } = await supabase.auth.getUser();
     if (!user) throw new Error("User not authenticated");
 
     // household_id vem do DEFAULT current_household_id() no banco.
-    const { error } = await supabase.from("transactions").insert({
-        ...transaction,
-        user_id: user.id
-    });
+    const rows = transactions.map((t) => ({
+      ...t,
+      user_id: user.id,
+    }));
+
+    const { error } = await supabase.from("transactions").insert(rows);
 
     if (error) {
       console.error("[finflow] Falha ao criar transação:", error.message, error);
