@@ -36,6 +36,8 @@ export interface CreditCard {
   closing_day: number;
   /** Dia do mês em que a fatura vence (quando o valor sai da conta). */
   due_day: number;
+  /** Limite total do cartão (opcional). */
+  credit_limit?: number | null;
 }
 
 export interface CategoryBudget {

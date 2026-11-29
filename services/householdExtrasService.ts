@@ -215,7 +215,7 @@ export async function getCreditCards(isGuest: boolean): Promise<{
 
   const { data, error } = await supabase
     .from("credit_cards")
-    .select("id, name, closing_day, due_day")
+    .select("id, name, closing_day, due_day, credit_limit")
     .order("name");
 
   if (isMissingTableError(error)) {

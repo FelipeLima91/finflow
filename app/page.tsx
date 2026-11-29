@@ -10,6 +10,7 @@ import { CategoryBreakdown } from "@/components/category-breakdown";
 import { RecurringModal } from "@/components/recurring-modal";
 import { CreditCardsPanel } from "@/components/credit-cards-panel";
 import {
+  cardOutstanding,
   cashMonthKey,
   filterByCashPeriod,
   isCardTransaction,
@@ -124,6 +125,12 @@ export default function Home() {
     if (!selectedMemberId) return base;
     return base.filter((t) => memberKey(t) === selectedMemberId);
   }, [transacoes, periodoAnterior, selectedMemberId]);
+
+  // Limite ocupado por cartão (faturas que ainda não venceram)
+  const cardUsed = useMemo(
+    () => Object.fromEntries(cards.map((c) => [c.id, cardOutstanding(transacoes, c.id)])),
+    [cards, transacoes]
+  );
 
   // Cartão no período: quanto saiu da conta em faturas e quanto já foi gasto
   // (compra até o fim do mês) mas só sai em faturas seguintes.
@@ -486,6 +493,7 @@ export default function Home() {
                 <NewTransactionForm
                   cards={cards}
                   onManageCards={() => setCardsOpen(true)}
+                  cardUsed={cardUsed}
                   onSave={handleSalvar}
                   onSaveMany={handleSalvarVarias}
                   onSaveRecurring={handleCreateRecurring}

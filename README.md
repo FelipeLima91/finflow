@@ -154,11 +154,11 @@ No formulário da esquerda:
 
 Compra no cartão tem **duas datas**: o dia da compra e o vencimento da fatura em que ela cai.
 
-- **Cadastro**: no formulário, em **Pagamento → Cadastrar cartão** (ou no painel **Cartões**), informe nome, **dia do fechamento** e **dia do vencimento**.
-- **Lançamento**: escolha o cartão em **Pagamento**. O app calcula a fatura sozinho e mostra quando o valor sai da conta. Compras feitas **no dia do fechamento ou depois** vão para a fatura seguinte. Compras parceladas caem uma parcela por fatura.
+- **Configurar**: no painel **Cartões → Gerenciar** (ou em **Pagamento → Crédito**), informe nome, **dia da virada** (fechamento), **dia de pagar a fatura** e, se quiser, o **limite**.
+- **Lançamento**: em **Pagamento**, escolha **Conta / Pix** ou **Crédito**. Só no Crédito aparecem os cartões, a fatura em que a compra cai e o limite disponível (com aviso se passar). Compras feitas **no dia da virada ou depois** vão para a fatura seguinte. Compras parceladas caem uma parcela por fatura.
 - **Saldo (cards do topo)**: segue a conta bancária. A compra no cartão só sai do saldo **no vencimento da fatura**. O card de saldo também mostra quanto já foi gasto no cartão e só sai nas próximas faturas, e o **saldo livre** descontando esse valor.
 - **Lista, Maiores gastos, Limites e Por pessoa**: seguem a **data da compra**, então o gasto aparece no mês em que você comprou.
-- **Painel Cartões**: fatura atual de cada cartão (aberta/fechada), valor das próximas e total a pagar. Clique no cartão para conferir a fatura item a item com o banco.
+- **Painel Cartões**: fatura atual de cada cartão (aberta/fechada), valor das próximas, limite disponível e total a pagar. Clique no cartão para conferir a fatura item a item com o banco. O limite usado conta tudo que ainda não venceu, incluindo parcelas futuras.
 - **Não lance o pagamento da fatura** como saída: as compras já estão lançadas, e ele contaria tudo duas vezes.
 
 ### 📅 Filtro de Período

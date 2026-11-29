@@ -37,6 +37,11 @@ drop policy if exists "cards_household_delete" on public.credit_cards;
 create policy "cards_household_delete" on public.credit_cards for delete
   using (household_id = public.current_household_id());
 
+-- Limite do cartão (opcional). Em coluna separada para quem já rodou esta
+-- migration antes do limite existir: rodar de novo só adiciona a coluna.
+alter table public.credit_cards
+  add column if not exists credit_limit numeric(12,2) check (credit_limit is null or credit_limit > 0);
+
 -- Impede mover o cartão para outra household via update
 create or replace function public.lock_card_household()
 returns trigger language plpgsql as $$

@@ -17,6 +17,7 @@ import { formatCurrency } from "@/lib/period";
 import {
   Invoice,
   InvoiceStatus,
+  cardOutstanding,
   formatShortDate,
   invoicesForCard,
   todayKey,
@@ -79,7 +80,8 @@ export function CreditCardsPanel({
         const pending = invoices.filter((i) => i.status !== "paga");
         const next = pending[0] ?? null;
         const later = pending.slice(1).reduce((acc, i) => acc + i.total, 0);
-        return { card, invoices, next, later };
+        const used = cardOutstanding(transacoes, card.id, today);
+        return { card, invoices, next, later, used };
       }),
     [cards, transacoes, today]
   );
@@ -124,14 +126,15 @@ export function CreditCardsPanel({
 
         {cards.length === 0 ? (
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Cadastre seu cartão com o dia de fechamento e de vencimento. As compras
+            Cadastre seu cartão com o dia da virada, o dia de pagar a fatura e o
+            limite. As compras
             no crédito entram no relatório no dia da compra, mas só saem do saldo
             no vencimento da fatura.
           </p>
         ) : (
           <>
             <ul className="space-y-2.5">
-              {summaries.map(({ card, next, later, invoices }) => (
+              {summaries.map(({ card, next, later, invoices, used }) => (
                 <li key={card.id}>
                   <button
                     type="button"
@@ -150,7 +153,7 @@ export function CreditCardsPanel({
                         {card.name}
                       </span>
                       <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-                        fecha {card.closing_day} · vence {card.due_day}
+                        vira {card.closing_day} · paga {card.due_day}
                       </span>
                     </div>
 
@@ -188,6 +191,10 @@ export function CreditCardsPanel({
                         Nenhuma fatura a pagar.
                       </p>
                     )}
+
+                    {card.credit_limit ? (
+                      <LimitBar used={used} limit={Number(card.credit_limit)} />
+                    ) : null}
                   </button>
                 </li>
               ))}
@@ -226,6 +233,38 @@ export function CreditCardsPanel({
         onDelete={onDelete}
       />
     </>
+  );
+}
+
+function LimitBar({ used, limit }: { used: number; limit: number }) {
+  const pct = Math.min(100, (used / limit) * 100);
+  const available = limit - used;
+  return (
+    <div className="mt-2.5 space-y-1">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        <div
+          className={cn(
+            "h-full rounded-full transition-all",
+            pct >= 100 ? "bg-expense" : pct >= 80 ? "bg-amber-500" : "bg-primary"
+          )}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-muted-foreground">
+        <span>
+          Disponível{" "}
+          <strong
+            className={cn(
+              "font-semibold",
+              available < 0 ? "text-expense" : "text-foreground"
+            )}
+          >
+            {formatCurrency(available)}
+          </strong>
+        </span>
+        <span>de {formatCurrency(limit)}</span>
+      </div>
+    </div>
   );
 }
 
@@ -351,6 +390,7 @@ function ManageCardsDialog({
   const [name, setName] = useState("");
   const [closingDay, setClosingDay] = useState("");
   const [dueDay, setDueDay] = useState("");
+  const [limit, setLimit] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -365,6 +405,7 @@ function ManageCardsDialog({
     setName("");
     setClosingDay("");
     setDueDay("");
+    setLimit("");
     setError(null);
   }
 
@@ -373,6 +414,7 @@ function ManageCardsDialog({
     setName(card.name);
     setClosingDay(String(card.closing_day));
     setDueDay(String(card.due_day));
+    setLimit(card.credit_limit ? formatCurrency(Number(card.credit_limit)) : "");
     setConfirmDeleteId(null);
     setError(null);
   }
@@ -382,7 +424,13 @@ function ManageCardsDialog({
     if (!isValid) return;
     setSaving(true);
     setError(null);
-    const payload = { name: name.trim(), closing_day: closing, due_day: due };
+    const limitValue = Number(limit.replace(/\D/g, "")) / 100;
+    const payload = {
+      name: name.trim(),
+      closing_day: closing,
+      due_day: due,
+      credit_limit: limitValue > 0 ? limitValue : null,
+    };
     try {
       if (editingId) await onUpdate(editingId, payload);
       else await onCreate(payload);
@@ -423,7 +471,7 @@ function ManageCardsDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CreditCardIcon className="h-5 w-5 text-primary" />
-            Cartões de crédito
+            Configurar cartões
           </DialogTitle>
         </DialogHeader>
 
@@ -439,7 +487,10 @@ function ManageCardsDialog({
                     {card.name}
                   </p>
                   <p className="text-[11px] text-muted-foreground tabular-nums">
-                    Fecha dia {card.closing_day} · vence dia {card.due_day}
+                    Vira dia {card.closing_day} · paga dia {card.due_day}
+                    {card.credit_limit
+                      ? ` · limite ${formatCurrency(Number(card.credit_limit))}`
+                      : ""}
                   </p>
                 </div>
                 {confirmDeleteId === card.id ? (
@@ -519,7 +570,7 @@ function ManageCardsDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label htmlFor="card-closing" className="text-xs">
-                Dia do fechamento
+                Dia da virada
               </Label>
               <Input
                 id="card-closing"
@@ -535,7 +586,7 @@ function ManageCardsDialog({
             </div>
             <div className="space-y-1">
               <Label htmlFor="card-due" className="text-xs">
-                Dia do vencimento
+                Dia de pagar a fatura
               </Label>
               <Input
                 id="card-due"
@@ -550,8 +601,26 @@ function ManageCardsDialog({
               />
             </div>
           </div>
+          <div className="space-y-1">
+            <Label htmlFor="card-limit" className="text-xs">
+              Limite <span className="font-normal text-muted-foreground">(opcional)</span>
+            </Label>
+            <Input
+              id="card-limit"
+              type="text"
+              inputMode="numeric"
+              placeholder="R$ 0,00"
+              maxLength={18}
+              value={limit}
+              onChange={(e) => {
+                const clean = e.target.value.replace(/\D/g, "");
+                setLimit(clean ? formatCurrency(Number(clean) / 100) : "");
+              }}
+              className="h-9 bg-card text-sm tabular-nums"
+            />
+          </div>
           <p className="text-[11px] leading-snug text-muted-foreground">
-            Compras a partir do dia do fechamento vão para a fatura seguinte.
+            Compras a partir do dia da virada vão para a fatura seguinte.
             {editingId &&
               " Mudar os dias vale para os próximos lançamentos; os já feitos mantêm a fatura."}
           </p>

@@ -113,6 +113,26 @@ export function endOfMonthKey(month: string): string {
   return clampedDate(y, m - 1, 31);
 }
 
+/**
+ * Quanto do limite está ocupado: compras do cartão cuja fatura ainda não venceu
+ * (inclui parcelas futuras — o banco também segura o limite delas).
+ */
+export function cardOutstanding(
+  transacoes: Transaction[],
+  cardId: string,
+  today = todayKey()
+): number {
+  return transacoes
+    .filter(
+      (t) =>
+        t.type === "expense" &&
+        t.card_id === cardId &&
+        Boolean(t.card_due_date) &&
+        (t.card_due_date as string) >= today
+    )
+    .reduce((acc, t) => acc + Number(t.amount), 0);
+}
+
 // --- Faturas ----------------------------------------------------------------
 
 export type InvoiceStatus = "paga" | "fechada" | "aberta" | "futura";
