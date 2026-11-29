@@ -3,6 +3,11 @@
 import { useState } from "react";
 import { Calendar, ChevronDown, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+
+/** Visual do item: pílula branca quando ativo (mesmo estilo de antes). */
+const FILTER_ITEM =
+  "h-auto min-w-0 rounded-md px-3 py-1.5 text-xs sm:text-sm text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:text-foreground data-[state=on]:shadow-2xs data-[state=on]:ring-1 data-[state=on]:ring-border/50";
 import { MonthOption, Period } from "@/lib/period";
 import {
   Popover,
@@ -42,22 +47,24 @@ export function PeriodFilter({
 
   return (
     <div className="flex items-center gap-1.5 max-w-full overflow-x-auto pb-0.5 sm:pb-0">
-      <div
-        role="radiogroup"
+      <ToggleGroup
+        type="single"
+        value={value}
+        onValueChange={(v) => v && onChange(v)}
         aria-label="Filtrar por período"
         className="inline-flex items-center gap-1 rounded-lg border border-border/60 bg-muted/70 p-1"
       >
-        <FilterButton active={value === "all"} onClick={() => onChange("all")}>
+        <ToggleGroupItem value="all" className={FILTER_ITEM}>
           Tudo
-        </FilterButton>
+        </ToggleGroupItem>
         {items.map((option) => (
-          <FilterButton
+          <ToggleGroupItem
             key={option.value}
-            active={value === option.value}
-            onClick={() => onChange(option.value)}
+            value={option.value}
+            className={FILTER_ITEM}
           >
             {option.label}
-          </FilterButton>
+          </ToggleGroupItem>
         ))}
 
         {older.length > 0 && (
@@ -66,7 +73,7 @@ export function PeriodFilter({
               <button
                 type="button"
                 className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap"
-                title="Meses anteriores"
+                aria-label="Meses anteriores"
               >
                 <Calendar className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Anteriores</span>
@@ -101,34 +108,7 @@ export function PeriodFilter({
             </PopoverContent>
           </Popover>
         )}
-      </div>
+      </ToggleGroup>
     </div>
-  );
-}
-
-function FilterButton({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      onClick={onClick}
-      className={cn(
-        "rounded-md px-3 py-1.5 text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer",
-        active
-          ? "bg-card font-semibold text-foreground shadow-2xs ring-1 ring-border/50"
-          : "text-muted-foreground hover:text-foreground"
-      )}
-    >
-      {children}
-    </button>
   );
 }

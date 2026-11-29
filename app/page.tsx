@@ -59,6 +59,7 @@ import {
 } from "@/services/householdExtrasService";
 import { Button } from "@/components/ui/button";
 import { Clock, LogOut, X } from "lucide-react";
+import { toast } from "sonner";
 
 /**
  * Para montar a barra de meses: um mês aparece se tiver compra OU fatura
@@ -206,85 +207,125 @@ export default function Home() {
     setMembers(mRes);
   }, []);
 
+  // Erros viram toast (o alert() nativo travava a tela e ignorava o tema).
+  // As funções RELANÇAM o erro: assim o formulário/modal que chamou não limpa
+  // os campos nem fecha como se tivesse dado certo.
+  function notifyError(error: unknown, fallback: string): never {
+    console.error(error);
+    const message =
+      error instanceof Error && error.message.includes("migration")
+        ? error.message
+        : fallback;
+    toast.error(message);
+    throw error;
+  }
+
   async function handleSalvar(dadosDoFormulario: Omit<Transaction, "id">) {
     if (!service) return;
-
     try {
       await service.create(dadosDoFormulario);
       await fetchTransacoes(service);
     } catch (error) {
-      console.error(error);
-      alert(error instanceof Error && error.message.includes("migration") ? error.message : "Erro ao salvar");
+      notifyError(error, "Não foi possível salvar o lançamento");
     }
   }
 
   async function handleSalvarVarias(items: Omit<Transaction, "id">[]) {
     if (!service) return;
-
     try {
       await service.createMany(items);
       await fetchTransacoes(service);
     } catch (error) {
-      console.error(error);
-      alert(error instanceof Error && error.message.includes("migration") ? error.message : "Erro ao salvar lançamentos");
+      notifyError(error, "Não foi possível salvar os lançamentos");
     }
   }
 
   async function handleExcluir(id: string) {
     if (!service) return;
-    await service.delete(id);
-    fetchTransacoes(service);
+    const removed = transacoes.find((t) => t.id === id);
+    try {
+      await service.delete(id);
+      await fetchTransacoes(service);
+      toast.success("Lançamento excluído", {
+        description: removed?.description,
+      });
+    } catch (error) {
+      notifyError(error, "Não foi possível excluir o lançamento");
+    }
   }
 
   async function handleUpdate(id: string, transaction: Partial<Transaction>) {
     if (!service) return;
-
     try {
       await service.update(id, transaction);
       await fetchTransacoes(service);
+      toast.success("Alterações salvas");
     } catch (error) {
-      console.error(error);
-      alert(error instanceof Error && error.message.includes("migration") ? error.message : "Erro ao atualizar a transação");
+      notifyError(error, "Não foi possível atualizar o lançamento");
     }
   }
 
   async function handleSaveBudget(category: string, monthlyLimit: number) {
-    await upsertBudget(isGuest, category, monthlyLimit);
-    await fetchExtras(isGuest);
+    try {
+      await upsertBudget(isGuest, category, monthlyLimit);
+      await fetchExtras(isGuest);
+      toast.success(`Limite de ${category} salvo`);
+    } catch (error) {
+      notifyError(error, "Não foi possível salvar o limite");
+    }
   }
 
   async function handleDeleteBudget(id: string) {
-    await deleteBudget(isGuest, id);
-    await fetchExtras(isGuest);
+    try {
+      await deleteBudget(isGuest, id);
+      await fetchExtras(isGuest);
+    } catch (error) {
+      notifyError(error, "Não foi possível remover o limite");
+    }
   }
 
   async function handleCreateRecurring(
     tpl: Omit<RecurringTemplate, "id" | "active">
   ) {
-    await createRecurringTemplate(isGuest, tpl);
-    await fetchExtras(isGuest);
+    try {
+      await createRecurringTemplate(isGuest, tpl);
+      await fetchExtras(isGuest);
+      toast.success("Conta fixa cadastrada", { description: tpl.description });
+    } catch (error) {
+      notifyError(error, "Não foi possível cadastrar a conta fixa");
+    }
   }
 
   async function handleDeleteRecurring(id: string) {
-    await deleteRecurringTemplate(isGuest, id);
-    await fetchExtras(isGuest);
+    try {
+      await deleteRecurringTemplate(isGuest, id);
+      await fetchExtras(isGuest);
+    } catch (error) {
+      notifyError(error, "Não foi possível remover a conta fixa");
+    }
   }
 
+  // Cartões: o modal de configuração já mostra o erro no próprio formulário,
+  // então aqui só confirmamos o sucesso.
   async function handleCreateCard(card: Omit<CreditCard, "id">) {
     await createCreditCard(isGuest, card);
     await fetchExtras(isGuest);
+    toast.success(`Cartão ${card.name} cadastrado`);
   }
 
   async function handleUpdateCard(id: string, card: Omit<CreditCard, "id">) {
     await updateCreditCard(isGuest, id, card);
     await fetchExtras(isGuest);
+    toast.success(`Cartão ${card.name} atualizado`);
   }
 
   async function handleDeleteCard(id: string) {
+    const name = cards.find((c) => c.id === id)?.name;
     await deleteCreditCard(isGuest, id);
     // No banco, as compras perdem o card_id (on delete set null) — recarrega.
     await fetchExtras(isGuest);
     if (service) await fetchTransacoes(service);
+    toast.success(name ? `Cartão ${name} removido` : "Cartão removido");
   }
 
   const handleLogout = async () => {

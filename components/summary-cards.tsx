@@ -237,7 +237,7 @@ export function SummaryCards({
                 Faturas no período {formatCurrency(cardSummary.paid)}
               </span>
               {cardSummary.pending > 0 && (
-                <span title="Compras no cartão já feitas que só saem da conta nas próximas faturas">
+                <span>
                   A pagar depois{" "}
                   <strong className="font-semibold text-amber-200">
                     {formatCurrency(cardSummary.pending)}

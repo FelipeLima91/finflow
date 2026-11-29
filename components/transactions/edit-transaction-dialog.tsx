@@ -16,6 +16,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SegmentedControl } from "@/components/ui/toggle-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Popover,
   PopoverContent,
@@ -37,10 +45,12 @@ import {
   ArrowUpCircle,
   Check,
   ChevronsUpDown,
+  CreditCard as CreditCardIcon,
   Loader2,
   Plus,
   Trash,
   TrendingUp,
+  Wallet,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -230,56 +240,42 @@ function EditTransactionForm({
   return (
     <form onSubmit={handleSave} className="space-y-4 py-1">
       {/* Tipo em abas */}
-      <div
-        role="radiogroup"
+      <SegmentedControl
         aria-label="Tipo de transação"
-        className="grid grid-cols-2 gap-1 rounded-lg border border-border/60 bg-muted/70 p-1"
-      >
-        <button
-          type="button"
-          role="radio"
-          aria-checked={editForm.type === "expense"}
-          onClick={() => {
-            const valida = categoriesForType("expense").includes(editForm.category);
-            setEditForm({
-              ...editForm,
-              type: "expense",
-              category: valida ? editForm.category : "",
-            });
-          }}
-          className={cn(
-            "flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all cursor-pointer",
-            editForm.type === "expense"
-              ? "bg-card text-expense shadow-2xs ring-1 ring-expense/20"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <ArrowDownCircle className="h-4 w-4" />
-          Saída
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={editForm.type === "income"}
-          onClick={() => {
-            const valida = categoriesForType("income").includes(editForm.category);
-            setEditForm({
-              ...editForm,
-              type: "income",
-              category: valida ? editForm.category : "",
-            });
-          }}
-          className={cn(
-            "flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all cursor-pointer",
-            editForm.type === "income"
-              ? "bg-card text-income shadow-2xs ring-1 ring-income/20"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <ArrowUpCircle className="h-4 w-4" />
-          Entrada
-        </button>
-      </div>
+        value={editForm.type}
+        onValueChange={(next) => {
+          const valida = categoriesForType(next).includes(editForm.category);
+          setEditForm({
+            ...editForm,
+            type: next,
+            category: valida ? editForm.category : "",
+          });
+        }}
+        className="grid w-full grid-cols-2 gap-1 p-1"
+        itemClassName="gap-2 px-3 py-1.5 text-sm"
+        options={[
+          {
+            value: "expense",
+            label: (
+              <>
+                <ArrowDownCircle className="h-4 w-4" />
+                Saída
+              </>
+            ),
+            className: "data-[state=on]:text-expense data-[state=on]:ring-1 data-[state=on]:ring-expense/20",
+          },
+          {
+            value: "income",
+            label: (
+              <>
+                <ArrowUpCircle className="h-4 w-4" />
+                Entrada
+              </>
+            ),
+            className: "data-[state=on]:text-income data-[state=on]:ring-1 data-[state=on]:ring-income/20",
+          },
+        ]}
+      />
 
       <div className="space-y-1.5">
         <Label htmlFor="edit-description">Descrição</Label>
@@ -420,24 +416,27 @@ function EditTransactionForm({
       {showPayment && (
         <div className="space-y-1.5">
           <Label htmlFor="edit-payment">Pagamento</Label>
-          <select
-            id="edit-payment"
-            value={payment}
-            onChange={(e) => setPayment(e.target.value)}
-            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 cursor-pointer"
-          >
-            <option value="">Conta / Pix (sai na hora)</option>
-            {cards.map((c) => (
-              <option key={c.id} value={c.id}>
-                Cartão {c.name}
-              </option>
-            ))}
-            {isOrphanCardPurchase && transaction.card_due_date && (
-              <option value={KEEP_ORPHAN}>
-                Cartão removido (fatura {formatShortDate(transaction.card_due_date)})
-              </option>
-            )}
-          </select>
+          <Select value={payment || "conta"} onValueChange={(v) => setPayment(v === "conta" ? "" : v)}>
+            <SelectTrigger id="edit-payment" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="conta">
+                <Wallet /> Conta / Pix (sai na hora)
+              </SelectItem>
+              {cards.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  <CreditCardIcon /> Cartão {c.name}
+                </SelectItem>
+              ))}
+              {isOrphanCardPurchase && transaction.card_due_date && (
+                <SelectItem value={KEEP_ORPHAN}>
+                  <CreditCardIcon /> Cartão removido (fatura{" "}
+                  {formatShortDate(transaction.card_due_date)})
+                </SelectItem>
+              )}
+            </SelectContent>
+          </Select>
           {payment && payment !== KEEP_ORPHAN && (() => {
             const card = cards.find((c) => c.id === payment);
             if (!card) return null;

@@ -10,6 +10,7 @@ import { formatShortDate } from "@/lib/credit-card";
 import { CreditCard, Transaction } from "@/types";
 import { CreditCard as CreditCardIcon, Pencil, Receipt } from "lucide-react";
 import { AuthorBadge } from "./author-badge";
+import { Hint } from "@/components/ui/tooltip";
 
 interface TransactionTableProps {
   transactions: Transaction[];
@@ -73,7 +74,7 @@ export function TransactionTable({
             {/* Ícone compacto + Descrição & Categoria/Data */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div
-                title={transaction.category}
+                aria-hidden="true"
                 className={cn(
                   "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg [&_svg]:h-4 [&_svg]:w-4",
                   isIncome
@@ -115,11 +116,14 @@ export function TransactionTable({
                     {fullDate}
                   </span>
                   {transaction.card_due_date && (
-                    <span
-                      title={`Cartão ${
+                    <Hint
+                      label={`Cartão ${
                         (transaction.card_id && cardNames.get(transaction.card_id)) ||
                         "removido"
                       } · sai da conta em ${formatShortDate(transaction.card_due_date)}`}
+                    >
+                    <span
+                      tabIndex={0}
                       className="inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-primary/10 px-1.5 py-px font-medium text-primary [&_svg]:h-3 [&_svg]:w-3 [&_svg]:shrink-0"
                     >
                       <CreditCardIcon />
@@ -132,6 +136,7 @@ export function TransactionTable({
                         {formatShortDate(transaction.card_due_date)}
                       </span>
                     </span>
+                    </Hint>
                   )}
                 </div>
               </div>
@@ -157,7 +162,6 @@ export function TransactionTable({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Editar ${transaction.description}`}
-                title="Editar transação"
                 className={cn(
                   "h-7 w-7 text-muted-foreground hover:text-primary hover:bg-accent transition-opacity",
                   isEditing

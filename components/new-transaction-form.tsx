@@ -2,6 +2,14 @@
 
 import * as React from "react";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { SegmentedControl } from "@/components/ui/toggle-group";
+import {
   ArrowDownCircle,
   ArrowUpCircle,
   Check,
@@ -51,6 +59,7 @@ import {
 } from "@/components/ui/popover";
 
 import { CreditCard, Profile, RecurringTemplate, Transaction } from "@/types";
+import { Hint } from "@/components/ui/tooltip";
 
 interface NewTransactionFormProps {
   /** Cartões cadastrados. Vazio = só aparece o atalho para cadastrar. */
@@ -306,6 +315,9 @@ export function NewTransactionForm({
       setInvestmentAsset("");
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 2200);
+    } catch {
+      // O erro já foi avisado (toast) por quem salvou; mantém os campos
+      // preenchidos para a pessoa tentar de novo.
     } finally {
       setIsSubmitting(false);
     }
@@ -333,42 +345,37 @@ export function NewTransactionForm({
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Seletor de tipo com preenchimento semântico */}
-        <div
-          role="radiogroup"
+        <SegmentedControl
           aria-label="Tipo de transação"
-          className="grid grid-cols-2 gap-1.5 rounded-xl border border-border/60 bg-muted/60 p-1"
-        >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={type === "saida"}
-            onClick={() => handleTypeChange("saida")}
-            className={cn(
-              "flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-all cursor-pointer",
-              type === "saida"
-                ? "bg-expense text-expense-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <ArrowDownCircle className="h-4 w-4" />
-            Saída
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={type === "entrada"}
-            onClick={() => handleTypeChange("entrada")}
-            className={cn(
-              "flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-all cursor-pointer",
-              type === "entrada"
-                ? "bg-income text-income-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <ArrowUpCircle className="h-4 w-4" />
-            Entrada
-          </button>
-        </div>
+          value={type}
+          onValueChange={handleTypeChange}
+          className="grid w-full grid-cols-2 gap-1.5 rounded-xl p-1"
+          itemClassName="gap-2 rounded-lg px-3 py-2 text-sm font-semibold"
+          options={[
+            {
+              value: "saida",
+              label: (
+                <>
+                  <ArrowDownCircle className="h-4 w-4" />
+                  Saída
+                </>
+              ),
+              className:
+                "data-[state=on]:bg-expense data-[state=on]:text-expense-foreground data-[state=on]:shadow-xs",
+            },
+            {
+              value: "entrada",
+              label: (
+                <>
+                  <ArrowUpCircle className="h-4 w-4" />
+                  Entrada
+                </>
+              ),
+              className:
+                "data-[state=on]:bg-income data-[state=on]:text-income-foreground data-[state=on]:shadow-xs",
+            },
+          ]}
+        />
 
         {/* Valor em destaque */}
         <div className="space-y-1.5">
@@ -618,27 +625,34 @@ export function NewTransactionForm({
         {type === "saida" && (cards.length > 0 || onManageCards) && (
           <div className="space-y-2">
             <Label>Pagamento</Label>
-            <div
-              role="radiogroup"
+            <SegmentedControl
               aria-label="Forma de pagamento"
-              className="grid grid-cols-2 gap-1.5 rounded-xl border border-border/60 bg-muted/60 p-1"
-            >
-              <PaymentOption
-                active={!isCredit}
-                onClick={() => setPaymentMode("conta")}
-                icon={<Wallet />}
-                label="Conta / Pix"
-              />
-              <PaymentOption
-                active={isCredit}
-                onClick={() => {
-                  setPaymentMode("credito");
-                  setIsRecurring(false);
-                }}
-                icon={<CreditCardIcon />}
-                label="Crédito"
-              />
-            </div>
+              value={isCredit ? "credito" : "conta"}
+              onValueChange={(mode) => {
+                setPaymentMode(mode);
+                if (mode === "credito") setIsRecurring(false);
+              }}
+              className="grid w-full grid-cols-2 gap-1.5 rounded-xl p-1"
+              itemClassName="py-1.5 font-semibold [&_svg]:h-3.5 [&_svg]:w-3.5 data-[state=on]:text-primary data-[state=on]:ring-1 data-[state=on]:ring-primary/20 data-[state=on]:shadow-xs"
+              options={[
+                {
+                  value: "conta",
+                  label: (
+                    <>
+                      <Wallet /> Conta / Pix
+                    </>
+                  ),
+                },
+                {
+                  value: "credito",
+                  label: (
+                    <>
+                      <CreditCardIcon /> Crédito
+                    </>
+                  ),
+                },
+              ]}
+            />
 
             {isCredit && (
               <div className="space-y-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3 animate-in fade-in">
@@ -694,15 +708,16 @@ export function NewTransactionForm({
                         })}
                       </div>
                       {onManageCards && (
-                        <button
-                          type="button"
-                          onClick={onManageCards}
-                          aria-label="Configurar cartões"
-                          title="Configurar cartões"
-                          className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-primary cursor-pointer"
-                        >
-                          <Settings2 className="h-3.5 w-3.5" />
-                        </button>
+                        <Hint label="Configurar cartões">
+                          <button
+                            type="button"
+                            onClick={onManageCards}
+                            aria-label="Configurar cartões"
+                            className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-primary cursor-pointer"
+                          >
+                            <Settings2 className="h-3.5 w-3.5" />
+                          </button>
+                        </Hint>
                       )}
                     </div>
 
@@ -760,27 +775,39 @@ export function NewTransactionForm({
         {/* Opções extras: Parcelamento (saída) e Fixa mensal */}
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           {type === "saida" && onSaveMany && (
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
-              <Layers className="h-3.5 w-3.5 text-primary" />
-              <span>Parcelas:</span>
-              <select
+            <Select
+              value={String(installments)}
+              onValueChange={(v) => {
+                const val = Number(v);
+                setInstallments(val);
+                if (val > 1) setIsRecurring(false);
+              }}
+            >
+              <SelectTrigger
+                size="sm"
                 aria-label="Número de parcelas"
-                value={installments}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setInstallments(val);
-                  if (val > 1) setIsRecurring(false);
-                }}
-                className="bg-transparent font-semibold text-foreground outline-none cursor-pointer"
+                className="h-8 gap-1.5 rounded-lg border-border/70 bg-muted/40 px-2.5 text-xs text-muted-foreground shadow-none dark:bg-muted/40"
               >
-                <option value={1}>À vista (1x)</option>
+                <Layers className="h-3.5 w-3.5 text-primary" />
+                <span>Parcelas:</span>
+                <span className="font-semibold text-foreground">
+                  <SelectValue />
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="1">À vista (1x)</SelectItem>
                 {[2, 3, 4, 5, 6, 8, 10, 12, 18, 24].map((n) => (
-                  <option key={n} value={n}>
+                  <SelectItem key={n} value={String(n)}>
                     {n}x
-                  </option>
+                    {numericAmount > 0 && (
+                      <span className="text-muted-foreground font-normal">
+                        {" "}de {formatCurrency(Math.round((numericAmount / n) * 100) / 100)}
+                      </span>
+                    )}
+                  </SelectItem>
                 ))}
-              </select>
-            </label>
+              </SelectContent>
+            </Select>
           )}
 
           {installments === 1 && !selectedCard && onSaveRecurring && (
@@ -832,35 +859,5 @@ export function NewTransactionForm({
         </Button>
       </form>
     </div>
-  );
-}
-
-function PaymentOption({
-  active,
-  onClick,
-  icon,
-  label,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      onClick={onClick}
-      className={cn(
-        "flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer [&_svg]:h-3.5 [&_svg]:w-3.5",
-        active
-          ? "bg-card text-primary shadow-xs ring-1 ring-primary/20"
-          : "text-muted-foreground hover:text-foreground"
-      )}
-    >
-      {icon}
-      {label}
-    </button>
   );
 }

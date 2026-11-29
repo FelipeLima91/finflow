@@ -130,7 +130,7 @@ export function MemberSummary({
                 )}
               >
                 <div className="flex items-center gap-3">
-                  <AuthorBadge author={member.author} size="md" />
+                  <AuthorBadge author={member.author} size="md" withTooltip={false} />
 
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-foreground">

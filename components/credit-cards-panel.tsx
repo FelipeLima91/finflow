@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { TransactionTable } from "@/components/transactions/transaction-table";
 import { AuthorBadge } from "@/components/transactions/author-badge";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CreditCard, Profile, Transaction } from "@/types";
 
 interface CreditCardsPanelProps {
@@ -672,33 +673,24 @@ function ManageCardsDialog({
           {members.length > 0 && (
             <div className="space-y-1">
               <Label className="text-xs">De quem é o cartão?</Label>
-              <div
-                role="radiogroup"
+              <ToggleGroup
+                type="single"
+                value={ownerId ?? ""}
+                onValueChange={(v) => v && setOwnerId(v)}
                 aria-label="Dono do cartão"
                 className="flex flex-wrap gap-1.5"
               >
-                {members.map((m) => {
-                  const active = ownerId === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => setOwnerId(m.id)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2.5 text-xs font-medium transition-all cursor-pointer",
-                        active
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border bg-card text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <AuthorBadge author={m} size="sm" />
-                      {personName(m)}
-                    </button>
-                  );
-                })}
-              </div>
+                {members.map((m) => (
+                  <ToggleGroupItem
+                    key={m.id}
+                    value={m.id}
+                    className="h-auto gap-1.5 rounded-full border border-border bg-card py-0.5 pl-0.5 pr-2.5 text-xs font-medium text-muted-foreground hover:bg-card hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
+                  >
+                    <AuthorBadge author={m} size="sm" withTooltip={false} />
+                    {personName(m)}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">

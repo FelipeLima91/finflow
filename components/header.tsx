@@ -29,6 +29,7 @@ import Link from "next/link";
 import { Profile } from "@/types";
 import { AuthorBadge } from "./transactions/author-badge";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/ui/tooltip";
 
 export function Header({
   isGuest,
@@ -216,36 +217,38 @@ export function Header({
                 Visitante
               </span>
             ) : activeProfile && displayName ? (
-              <button
-                type="button"
-                onClick={openProfileModal}
-                className="group hidden md:flex items-center gap-2 rounded-full border border-border/70 bg-card px-2 py-1 pr-3 shadow-2xs transition-colors hover:border-primary/40 hover:bg-muted/40 cursor-pointer"
-                title="Clique para editar seu nome"
-              >
-                <AuthorBadge author={activeProfile} size="sm" />
-                <span className="max-w-[140px] truncate text-xs font-medium text-foreground">
-                  {displayName}
-                </span>
-                <Pencil className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-              </button>
+              <Hint label="Editar seu nome">
+                <button
+                  type="button"
+                  onClick={openProfileModal}
+                  className="group hidden md:flex items-center gap-2 rounded-full border border-border/70 bg-card px-2 py-1 pr-3 shadow-2xs transition-colors hover:border-primary/40 hover:bg-muted/40 cursor-pointer"
+                >
+                  <AuthorBadge author={activeProfile} size="sm" />
+                  <span className="max-w-[140px] truncate text-xs font-medium text-foreground">
+                    {displayName}
+                  </span>
+                  <Pencil className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                </button>
+              </Hint>
             ) : null}
 
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={toggleTheme}
-              className="text-muted-foreground hover:text-foreground"
-              title={theme === "dark" ? "Modo Claro" : "Modo Escuro"}
-              aria-label={
-                theme === "dark" ? "Ativar modo claro" : "Ativar modo escuro"
-              }
-            >
-              {theme === "dark" ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
-            </Button>
+            <Hint label={theme === "dark" ? "Modo claro" : "Modo escuro"}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={toggleTheme}
+                className="text-muted-foreground hover:text-foreground"
+                aria-label={
+                  theme === "dark" ? "Ativar modo claro" : "Ativar modo escuro"
+                }
+              >
+                {theme === "dark" ? (
+                  <Sun className="h-4 w-4" />
+                ) : (
+                  <Moon className="h-4 w-4" />
+                )}
+              </Button>
+            </Hint>
 
             {!isGuest && (
               <Button
