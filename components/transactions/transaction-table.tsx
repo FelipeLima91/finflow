@@ -6,15 +6,22 @@ import {
 } from "@/components/ui/popover";
 import { getCategoryIcon } from "@/lib/constants";
 import { cn, parseLocalDate } from "@/lib/utils";
-import { Transaction } from "@/types";
-import { Pencil, Receipt } from "lucide-react";
+import { formatShortDate } from "@/lib/credit-card";
+import { CreditCard, Transaction } from "@/types";
+import { CreditCard as CreditCardIcon, Pencil, Receipt } from "lucide-react";
 import { AuthorBadge } from "./author-badge";
+import { Hint } from "@/components/ui/tooltip";
+import { Badge } from "@/components/ui/badge";
 
 interface TransactionTableProps {
   transactions: Transaction[];
   isEditing: boolean;
   onEdit: (transaction: Transaction) => void;
   emptyMessage?: string;
+  /** Para mostrar o nome do cartão nas compras no crédito. */
+  cards?: CreditCard[];
+  /** Esconde o botão de editar (ex: detalhe da fatura). */
+  readOnly?: boolean;
 }
 
 export function TransactionTable({
@@ -22,7 +29,11 @@ export function TransactionTable({
   isEditing,
   onEdit,
   emptyMessage = "Nenhuma transação registrada neste período.",
+  cards = [],
+  readOnly = false,
 }: TransactionTableProps) {
+  const cardNames = new Map(cards.map((c) => [c.id, c.name]));
+
   if (transactions.length === 0) {
     return (
       <div className="flex h-36 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border text-muted-foreground">
@@ -64,7 +75,7 @@ export function TransactionTable({
             {/* Ícone compacto + Descrição & Categoria/Data */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div
-                title={transaction.category}
+                aria-hidden="true"
                 className={cn(
                   "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg [&_svg]:h-4 [&_svg]:w-4",
                   isIncome
@@ -105,6 +116,31 @@ export function TransactionTable({
                   <span className="hidden shrink-0 tabular-nums sm:inline">
                     {fullDate}
                   </span>
+                  {transaction.card_due_date && (
+                    <Hint
+                      label={`Cartão ${
+                        (transaction.card_id && cardNames.get(transaction.card_id)) ||
+                        "removido"
+                      } · sai da conta em ${formatShortDate(transaction.card_due_date)}`}
+                    >
+                    <Badge
+                      variant="info"
+                      size="xs"
+                      tabIndex={0}
+                      className="min-w-0 shrink text-[11px]"
+                    >
+                      <CreditCardIcon />
+                      <span className="hidden truncate sm:inline">
+                        {(transaction.card_id && cardNames.get(transaction.card_id)) ||
+                          "Cartão"}{" "}
+                        ·
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatShortDate(transaction.card_due_date)}
+                      </span>
+                    </Badge>
+                    </Hint>
+                  )}
                 </div>
               </div>
             </div>
@@ -124,11 +160,11 @@ export function TransactionTable({
                 <AuthorBadge author={transaction.author} size="sm" />
               )}
 
+              {!readOnly && (
               <Button
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Editar ${transaction.description}`}
-                title="Editar transação"
                 className={cn(
                   "h-7 w-7 text-muted-foreground hover:text-primary hover:bg-accent transition-opacity",
                   isEditing
@@ -139,6 +175,7 @@ export function TransactionTable({
               >
                 <Pencil className="h-3.5 w-3.5" />
               </Button>
+              )}
             </div>
           </li>
         );

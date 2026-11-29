@@ -8,10 +8,20 @@ import { PeriodFilter } from "@/components/period-filter";
 import { MemberSummary } from "@/components/member-summary";
 import { CategoryBreakdown } from "@/components/category-breakdown";
 import { RecurringModal } from "@/components/recurring-modal";
+import { CreditCardsPanel } from "@/components/credit-cards-panel";
+import {
+  cardOutstanding,
+  cashMonthKey,
+  makePayerResolver,
+  personName,
+  filterByCashPeriod,
+  isCardTransaction,
+} from "@/lib/credit-card";
 import {
   currentMonthKey,
   defaultPeriod,
   filterByPeriod,
+  monthKey,
   monthOptions,
   periodLabel,
   previousPeriod,
@@ -19,7 +29,13 @@ import {
 } from "@/lib/period";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/lib/supabase";
-import { CategoryBudget, RecurringTemplate, Transaction } from "@/types";
+import {
+  CategoryBudget,
+  CreditCard,
+  Profile,
+  RecurringTemplate,
+  Transaction,
+} from "@/types";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -28,15 +44,43 @@ import {
   TransactionService,
 } from "@/services/transactionService";
 import {
+  LOCAL_CARDS_KEY,
+  createCreditCard,
   createRecurringTemplate,
   deleteBudget,
+  deleteCreditCard,
   deleteRecurringTemplate,
   getBudgets,
+  getCreditCards,
+  getHouseholdMembers,
   getRecurringTemplates,
+  updateCreditCard,
   upsertBudget,
 } from "@/services/householdExtrasService";
 import { Button } from "@/components/ui/button";
-import { Clock, LogOut, X } from "lucide-react";
+import { Clock, LogOut, Plus, X } from "lucide-react";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer";
+import { useIsDesktop } from "@/hooks/use-media-query";
+import { toast } from "sonner";
+
+/**
+ * Para montar a barra de meses: um mês aparece se tiver compra OU fatura
+ * vencendo nele (ex: dezembro só com o pagamento da fatura de novembro).
+ */
+function withCashDates(list: Transaction[]): Transaction[] {
+  const extras = list
+    .filter((t) => t.card_due_date)
+    .map((t) => ({ ...t, date: t.card_due_date as string }));
+  return extras.length ? [...list, ...extras] : list;
+}
+
 
 export default function Home() {
   const router = useRouter();
@@ -44,14 +88,28 @@ export default function Home() {
   const [budgets, setBudgets] = useState<CategoryBudget[]>([]);
   const [recurringTemplates, setRecurringTemplates] = useState<RecurringTemplate[]>([]);
   const [recurringOpen, setRecurringOpen] = useState(false);
+  const [cards, setCards] = useState<CreditCard[]>([]);
+  const [cardsOpen, setCardsOpen] = useState(false);
+  const [members, setMembers] = useState<Profile[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
+  const isDesktop = useIsDesktop();
   const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const [period, setPeriod] = useState<Period>("all");
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const hasInitializedPeriod = useRef(false);
 
+  // "Quem pagou": compra em cartão com dono conta para o dono; o resto, para
+  // quem lançou. Usado no "Por pessoa", no acerto 50/50 e no filtro por pessoa.
+  const payerOf = useMemo(() => makePayerResolver(cards, members), [cards, members]);
+  const memberKey = useCallback((t: Transaction) => payerOf(t).key, [payerOf]);
+  const hasCardOwners = cards.some((c) => c.owner_id);
+
   // Meses disponíveis, derivados das transações existentes
-  const mesesDisponiveis = useMemo(() => monthOptions(transacoes), [transacoes]);
+  const mesesDisponiveis = useMemo(
+    () => monthOptions(withCashDates(transacoes)),
+    [transacoes]
+  );
 
   // Transações do período selecionado e do período anterior
   const transacoesDoPeriodo = useMemo(
@@ -62,32 +120,60 @@ export default function Home() {
   // Filtro opcional por membro (clicando no card Por pessoa)
   const transacoesVisiveis = useMemo(() => {
     if (!selectedMemberId) return transacoesDoPeriodo;
-    return transacoesDoPeriodo.filter(
-      (t) => (t.author?.id ?? t.user_id ?? "desconhecido") === selectedMemberId
-    );
-  }, [transacoesDoPeriodo, selectedMemberId]);
+    return transacoesDoPeriodo.filter((t) => memberKey(t) === selectedMemberId);
+  }, [transacoesDoPeriodo, selectedMemberId, memberKey]);
 
   const selectedMemberName = useMemo(() => {
     if (!selectedMemberId) return null;
-    const match = transacoesDoPeriodo.find(
-      (t) => (t.author?.id ?? t.user_id ?? "desconhecido") === selectedMemberId
-    );
-    return (
-      match?.author?.display_name ||
-      match?.author?.email?.split("@")[0] ||
-      "Membro"
-    );
-  }, [transacoesDoPeriodo, selectedMemberId]);
+    const match = transacoesDoPeriodo.find((t) => memberKey(t) === selectedMemberId);
+    return match ? personName(payerOf(match).author) : "Membro";
+  }, [transacoesDoPeriodo, selectedMemberId, memberKey, payerOf]);
 
   const periodoAnterior = useMemo(() => previousPeriod(period), [period]);
 
-  const transacoesAnteriores = useMemo(() => {
-    const base = periodoAnterior ? filterByPeriod(transacoes, periodoAnterior) : [];
+  // SALDO = visão da conta: compra no cartão só conta no vencimento da fatura.
+  // (A lista, as categorias e o "por pessoa" seguem a data da compra.)
+  const transacoesCaixa = useMemo(() => {
+    const base = filterByCashPeriod(transacoes, period);
     if (!selectedMemberId) return base;
-    return base.filter(
-      (t) => (t.author?.id ?? t.user_id ?? "desconhecido") === selectedMemberId
-    );
-  }, [transacoes, periodoAnterior, selectedMemberId]);
+    return base.filter((t) => memberKey(t) === selectedMemberId);
+  }, [transacoes, period, selectedMemberId, memberKey]);
+
+  const transacoesCaixaAnteriores = useMemo(() => {
+    const base = periodoAnterior ? filterByCashPeriod(transacoes, periodoAnterior) : [];
+    if (!selectedMemberId) return base;
+    return base.filter((t) => memberKey(t) === selectedMemberId);
+  }, [transacoes, periodoAnterior, selectedMemberId, memberKey]);
+
+  // Limite ocupado por cartão (faturas que ainda não venceram)
+  const cardUsed = useMemo(
+    () => Object.fromEntries(cards.map((c) => [c.id, cardOutstanding(transacoes, c.id)])),
+    [cards, transacoes]
+  );
+
+  // Cartão no período: quanto saiu da conta em faturas e quanto já foi gasto
+  // (compra até o fim do mês) mas só sai em faturas seguintes.
+  const cardSummary = useMemo(() => {
+    const doMembro = (t: Transaction) =>
+      !selectedMemberId || memberKey(t) === selectedMemberId;
+    const paid = transacoesCaixa
+      .filter((t) => t.type === "expense" && isCardTransaction(t))
+      .reduce((acc, t) => acc + Number(t.amount), 0);
+    const pending =
+      period === "all"
+        ? 0
+        : transacoes
+            .filter(
+              (t) =>
+                t.type === "expense" &&
+                isCardTransaction(t) &&
+                doMembro(t) &&
+                monthKey(t.date) <= period &&
+                cashMonthKey(t) > period
+            )
+            .reduce((acc, t) => acc + Number(t.amount), 0);
+    return { paid, pending };
+  }, [transacoes, transacoesCaixa, period, selectedMemberId, memberKey]);
 
   // Quantidade de contas fixas pendentes no mês ativo/atual
   const pendingRecurringCount = useMemo(() => {
@@ -115,81 +201,166 @@ export default function Home() {
     setTransacoes(list);
     if (!hasInitializedPeriod.current) {
       hasInitializedPeriod.current = true;
-      setPeriod(defaultPeriod(list));
+      setPeriod(defaultPeriod(withCashDates(list)));
     }
   }, []);
 
   const fetchExtras = useCallback(async (guest: boolean) => {
-    const [bRes, rRes] = await Promise.all([
+    const [bRes, rRes, cRes, mRes] = await Promise.all([
       getBudgets(guest),
       getRecurringTemplates(guest),
+      getCreditCards(guest),
+      getHouseholdMembers(guest),
     ]);
     setBudgets(bRes.items);
     setRecurringTemplates(rRes.items);
+    setCards(cRes.items);
+    setMembers(mRes);
   }, []);
+
+  // Erros viram toast (o alert() nativo travava a tela e ignorava o tema).
+  // As funções RELANÇAM o erro: assim o formulário/modal que chamou não limpa
+  // os campos nem fecha como se tivesse dado certo.
+  function notifyError(error: unknown, fallback: string): never {
+    console.error(error);
+    const message =
+      error instanceof Error && error.message.includes("migration")
+        ? error.message
+        : fallback;
+    toast.error(message);
+    throw error;
+  }
 
   async function handleSalvar(dadosDoFormulario: Omit<Transaction, "id">) {
     if (!service) return;
-
     try {
       await service.create(dadosDoFormulario);
       await fetchTransacoes(service);
     } catch (error) {
-      console.error(error);
-      alert("Erro ao salvar");
+      notifyError(error, "Não foi possível salvar o lançamento");
     }
   }
 
   async function handleSalvarVarias(items: Omit<Transaction, "id">[]) {
     if (!service) return;
-
     try {
       await service.createMany(items);
       await fetchTransacoes(service);
     } catch (error) {
-      console.error(error);
-      alert("Erro ao salvar lançamentos");
+      notifyError(error, "Não foi possível salvar os lançamentos");
     }
   }
 
   async function handleExcluir(id: string) {
     if (!service) return;
-    await service.delete(id);
-    fetchTransacoes(service);
+    const removed = transacoes.find((t) => t.id === id);
+    try {
+      await service.delete(id);
+      await fetchTransacoes(service);
+      toast.success("Lançamento excluído", {
+        description: removed?.description,
+      });
+    } catch (error) {
+      notifyError(error, "Não foi possível excluir o lançamento");
+    }
   }
 
   async function handleUpdate(id: string, transaction: Partial<Transaction>) {
     if (!service) return;
-
     try {
       await service.update(id, transaction);
       await fetchTransacoes(service);
+      toast.success("Alterações salvas");
     } catch (error) {
-      console.error(error);
-      alert("Erro ao atualizar a transação");
+      notifyError(error, "Não foi possível atualizar o lançamento");
     }
   }
 
   async function handleSaveBudget(category: string, monthlyLimit: number) {
-    await upsertBudget(isGuest, category, monthlyLimit);
-    await fetchExtras(isGuest);
+    try {
+      await upsertBudget(isGuest, category, monthlyLimit);
+      await fetchExtras(isGuest);
+      toast.success(`Limite de ${category} salvo`);
+    } catch (error) {
+      notifyError(error, "Não foi possível salvar o limite");
+    }
   }
 
   async function handleDeleteBudget(id: string) {
-    await deleteBudget(isGuest, id);
-    await fetchExtras(isGuest);
+    try {
+      await deleteBudget(isGuest, id);
+      await fetchExtras(isGuest);
+    } catch (error) {
+      notifyError(error, "Não foi possível remover o limite");
+    }
   }
 
   async function handleCreateRecurring(
     tpl: Omit<RecurringTemplate, "id" | "active">
   ) {
-    await createRecurringTemplate(isGuest, tpl);
-    await fetchExtras(isGuest);
+    try {
+      await createRecurringTemplate(isGuest, tpl);
+      await fetchExtras(isGuest);
+      toast.success("Conta fixa cadastrada", { description: tpl.description });
+    } catch (error) {
+      notifyError(error, "Não foi possível cadastrar a conta fixa");
+    }
   }
 
   async function handleDeleteRecurring(id: string) {
-    await deleteRecurringTemplate(isGuest, id);
+    try {
+      await deleteRecurringTemplate(isGuest, id);
+      await fetchExtras(isGuest);
+    } catch (error) {
+      notifyError(error, "Não foi possível remover a conta fixa");
+    }
+  }
+
+  // Cartões: o modal de configuração já mostra o erro no próprio formulário,
+  // então aqui só confirmamos o sucesso.
+  async function handleCreateCard(card: Omit<CreditCard, "id">) {
+    await createCreditCard(isGuest, card);
     await fetchExtras(isGuest);
+    toast.success(`Cartão ${card.name} cadastrado`);
+  }
+
+  async function handleUpdateCard(id: string, card: Omit<CreditCard, "id">) {
+    await updateCreditCard(isGuest, id, card);
+    await fetchExtras(isGuest);
+    toast.success(`Cartão ${card.name} atualizado`);
+  }
+
+  async function handleDeleteCard(id: string) {
+    const name = cards.find((c) => c.id === id)?.name;
+    await deleteCreditCard(isGuest, id);
+    // No banco, as compras perdem o card_id (on delete set null) — recarrega.
+    await fetchExtras(isGuest);
+    if (service) await fetchTransacoes(service);
+    toast.success(name ? `Cartão ${name} removido` : "Cartão removido");
+  }
+
+  /** O mesmo formulário no card (desktop) ou no painel (celular). */
+  function renderForm(variant: "card" | "drawer") {
+    return (
+      <NewTransactionForm
+        variant={variant}
+        cards={cards}
+        members={members}
+        onManageCards={() => setCardsOpen(true)}
+        cardUsed={cardUsed}
+        onSave={handleSalvar}
+        onSaveMany={handleSalvarVarias}
+        onSaveRecurring={handleCreateRecurring}
+        onSaved={
+          variant === "drawer"
+            ? (label) => {
+                setFormOpen(false);
+                toast.success(label);
+              }
+            : undefined
+        }
+      />
+    );
   }
 
   const handleLogout = async () => {
@@ -199,6 +370,7 @@ export default function Home() {
       localStorage.removeItem("finflow_guest_session_start");
       localStorage.removeItem("finflow_budgets");
       localStorage.removeItem("finflow_recurring");
+      localStorage.removeItem(LOCAL_CARDS_KEY);
       router.replace("/login");
     } else {
       await supabase.auth.signOut();
@@ -254,6 +426,13 @@ export default function Home() {
             { event: "*", schema: "public", table: "transactions" },
             () => {
               fetchTransacoes(svc);
+            }
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "credit_cards" },
+            () => {
+              fetchExtras(false);
             }
           )
           .subscribe();
@@ -325,7 +504,7 @@ export default function Home() {
         onProfileUpdated={() => service && fetchTransacoes(service)}
       />
 
-      <main className="flex-1 px-3 py-6 sm:px-4 md:px-8 md:py-8">
+      <main className="flex-1 px-3 pt-6 pb-28 sm:px-4 md:px-8 md:pt-8 lg:pb-8">
         <div className="mx-auto max-w-6xl space-y-6">
           {isGuest && (
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-amber-300/60 dark:border-amber-700/50 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-2.5 text-sm text-amber-900 dark:text-amber-200">
@@ -384,23 +563,33 @@ export default function Home() {
 
           {/* CARDS DE RESUMO */}
           <SummaryCards
-            transacoes={transacoesVisiveis}
-            previousTransacoes={transacoesAnteriores}
+            transacoes={transacoesCaixa}
+            previousTransacoes={transacoesCaixaAnteriores}
+            cardSummary={cards.length > 0 || cardSummary.paid > 0 ? cardSummary : undefined}
             periodLabel={periodLabel(period)}
             previousLabel={periodoAnterior ? periodLabel(periodoAnterior) : null}
           />
 
           {/* ÁREA PRINCIPAL: FORMULÁRIO E TABELA */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* COLUNA DA ESQUERDA: NOVA TRANSAÇÃO + MAIORES GASTOS + POR PESSOA */}
-            <div className="lg:col-span-4 space-y-6">
-              <div className="surface-card rounded-2xl p-5 md:p-6">
-                <NewTransactionForm
-                  onSave={handleSalvar}
-                  onSaveMany={handleSalvarVarias}
-                  onSaveRecurring={handleCreateRecurring}
-                />
-              </div>
+            {/* COLUNA DA ESQUERDA: NOVA TRANSAÇÃO + MAIORES GASTOS + POR PESSOA.
+                No celular vem DEPOIS da lista (order-2): o formulário vira painel. */}
+            <div className="order-2 lg:order-none lg:col-span-4 space-y-6">
+              {isDesktop && (
+                <div className="surface-card rounded-2xl p-5 md:p-6">
+                  {renderForm("card")}
+                </div>
+              )}
+              <CreditCardsPanel
+                cards={cards}
+                members={members}
+                transacoes={transacoes}
+                manageOpen={cardsOpen}
+                onManageOpenChange={setCardsOpen}
+                onCreate={handleCreateCard}
+                onUpdate={handleUpdateCard}
+                onDelete={handleDeleteCard}
+              />
               <CategoryBreakdown
                 transacoes={transacoesVisiveis}
                 periodLabel={periodLabel(period)}
@@ -413,11 +602,13 @@ export default function Home() {
                 periodLabel={periodLabel(period)}
                 selectedMemberId={selectedMemberId}
                 onSelectMember={setSelectedMemberId}
+                resolvePayer={payerOf}
+                hasCardOwners={hasCardOwners}
               />
             </div>
 
             {/* COLUNA DA DIREITA: HISTÓRICO */}
-            <div className="lg:col-span-8 min-w-0 surface-card rounded-2xl p-5 md:p-6">
+            <div className="order-1 lg:order-none lg:col-span-8 min-w-0 surface-card rounded-2xl p-5 md:p-6">
               <TransactionList
                 transacoes={transacoesVisiveis}
                 periodLabel={periodLabel(period)}
@@ -426,6 +617,7 @@ export default function Home() {
                 onOpenRecurring={() => setRecurringOpen(true)}
                 pendingRecurringCount={pendingRecurringCount}
                 limit={8}
+                cards={cards}
               />
             </div>
           </div>
@@ -442,6 +634,32 @@ export default function Home() {
         onDeleteTemplate={handleDeleteRecurring}
         onApplyPending={handleSalvarVarias}
       />
+
+      {/* CELULAR: botão flutuante + formulário em painel deslizante */}
+      {!isDesktop && (
+        <Drawer open={formOpen} onOpenChange={setFormOpen} repositionInputs={false}>
+          <DrawerTrigger asChild>
+            <Button
+              size="lg"
+              className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 h-12 rounded-full px-5 shadow-lg"
+            >
+              <Plus className="h-5 w-5" />
+              Lançamento
+            </Button>
+          </DrawerTrigger>
+          <DrawerContent>
+            <DrawerHeader className="pb-1">
+              <DrawerTitle>Novo lançamento</DrawerTitle>
+              <DrawerDescription className="sr-only">
+                Registre uma entrada ou despesa
+              </DrawerDescription>
+            </DrawerHeader>
+            <div className="overflow-y-auto px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+              {renderForm("drawer")}
+            </div>
+          </DrawerContent>
+        </Drawer>
+      )}
 
       <Footer />
     </div>

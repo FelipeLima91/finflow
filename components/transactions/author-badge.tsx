@@ -2,6 +2,7 @@
 
 import { Profile } from "@/types";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/ui/tooltip";
 
 // Tons suaves derivados dos tokens do design system, escolhidos de forma
 // determinística pelo id do autor — a mesma pessoa sempre recebe a mesma cor.
@@ -38,9 +39,12 @@ export function authorInitials(author?: Profile | null): string | null {
 export function AuthorBadge({
   author,
   size = "sm",
+  withTooltip = true,
 }: {
   author?: Profile | null;
   size?: "sm" | "md";
+  /** Desligue quando o nome já aparece ao lado (evita tooltip redundante). */
+  withTooltip?: boolean;
 }) {
   const initials = authorInitials(author);
 
@@ -53,9 +57,9 @@ export function AuthorBadge({
     .filter(Boolean)
     .join(" · ");
 
-  return (
+  const badge = (
     <span
-      title={title}
+      aria-label={title}
       className={cn(
         "inline-flex shrink-0 items-center justify-center rounded-full font-semibold ring-1 ring-inset select-none",
         size === "md" ? "h-8 w-8 text-xs" : "h-6 w-6 text-[10px]",
@@ -65,4 +69,6 @@ export function AuthorBadge({
       {initials}
     </span>
   );
+
+  return withTooltip ? <Hint label={title}>{badge}</Hint> : badge;
 }

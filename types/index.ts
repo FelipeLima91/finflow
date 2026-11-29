@@ -20,6 +20,26 @@ export interface Transaction {
   user_id?: string | null;
   /** Perfil do autor, embutido no select. Ausente no modo visitante. */
   author?: Profile | null;
+  /** Cartão de crédito usado na compra. Null = débito/Pix/dinheiro (sai da conta na hora). */
+  card_id?: string | null;
+  /**
+   * Vencimento ("YYYY-MM-DD") da fatura em que a compra cai — é quando o valor
+   * sai da conta. `date` continua sendo o dia da compra.
+   */
+  card_due_date?: string | null;
+}
+
+export interface CreditCard {
+  id: string;
+  name: string;
+  /** Dia do mês em que a fatura fecha (compras a partir dele vão para a próxima). */
+  closing_day: number;
+  /** Dia do mês em que a fatura vence (quando o valor sai da conta). */
+  due_day: number;
+  /** Limite total do cartão (opcional). */
+  credit_limit?: number | null;
+  /** Dono do cartão (profiles.id). Compras nele contam como pagas por essa pessoa no acerto. */
+  owner_id?: string | null;
 }
 
 export interface CategoryBudget {

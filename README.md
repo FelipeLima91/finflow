@@ -80,6 +80,7 @@ Os scripts SQL ficam em [`supabase/`](supabase/) e devem ser colados no **SQL Ed
 | [`migrations/002_adicionar_membro.sql`](supabase/migrations/002_adicionar_membro.sql) | Adiciona uma pessoa à conta conjunta | Toda vez que entrar alguém novo |
 | [`migrations/003_orcamentos_e_recorrencias.sql`](supabase/migrations/003_orcamentos_e_recorrencias.sql) | Cria `category_budgets`, `recurring_transactions` e habilita Realtime | Uma vez, para limites, fixas e tempo real |
 | [`migrations/004_seguranca_hardening.sql`](supabase/migrations/004_seguranca_hardening.sql) | Trava `user_id`/`household_id` em updates, valida valores positivos e limites de tamanho | Uma vez, para reforço de segurança |
+| [`migrations/005_cartoes_credito.sql`](supabase/migrations/005_cartoes_credito.sql) | Cria `credit_cards` (com limite e dono) e adiciona `card_id`/`card_due_date` em `transactions` | Uma vez, para usar cartões de crédito (rode de novo se já tinha rodado uma versão anterior) |
 
 Os scripts são **idempotentes e aditivos** — podem rodar mais de uma vez sem apagar dados.
 
@@ -141,13 +142,27 @@ A página principal (`page.tsx`) não sabe qual backend está usando — ela ape
 
 ### 📝 Adicionar Transação
 
-No formulário da esquerda:
+No computador, o formulário fica na coluna da esquerda. **No celular**, toque no botão flutuante **+ Lançamento** e o formulário abre num painel que desliza de baixo (arraste para baixo para fechar). Depois de salvar, o painel fecha e aparece a confirmação.
+
+Campos:
 
 - **Tipo**: escolha entre as abas **Saída** e **Entrada** (sem dropdown).
 - **Descrição**: o que você comprou/recebeu.
 - **Valor**: formatado como moeda automaticamente enquanto digita.
-- **Data**: vem preenchida com hoje, mas dá para **lançar retroativo** (comprou sábado, registrou segunda).
+- **Data**: vem preenchida com "Hoje"; o calendário (sempre em português) deixa **lançar retroativo** (comprou sábado, registrou segunda) e bloqueia datas futuras.
 - **Categoria**: busca com autocomplete — e se não achar, dá para **criar uma nova** na hora.
+
+### 💳 Cartão de Crédito
+
+Compra no cartão tem **duas datas**: o dia da compra e o vencimento da fatura em que ela cai.
+
+- **Configurar**: no painel **Cartões → Gerenciar** (ou em **Pagamento → Crédito**), informe nome, **de quem é o cartão**, **dia da virada** (fechamento), **dia de pagar a fatura** e, se quiser, o **limite**.
+- **Dono do cartão**: com duas pessoas na conta, cada cartão tem um dono. O painel agrupa os cartões por pessoa e, no **Por pessoa** / **acerto 50/50**, a compra no cartão conta para o **dono do cartão** (não para quem lançou). O saldo continua sendo um só, da casa.
+- **Lançamento**: em **Pagamento**, escolha **Conta / Pix** ou **Crédito**. Só no Crédito aparecem os cartões, a fatura em que a compra cai e o limite disponível (com aviso se passar). Compras feitas **no dia da virada ou depois** vão para a fatura seguinte. Compras parceladas caem uma parcela por fatura.
+- **Saldo (cards do topo)**: segue a conta bancária. A compra no cartão só sai do saldo **no vencimento da fatura**. O card de saldo também mostra quanto já foi gasto no cartão e só sai nas próximas faturas, e o **saldo livre** descontando esse valor.
+- **Lista, Maiores gastos, Limites e Por pessoa**: seguem a **data da compra**, então o gasto aparece no mês em que você comprou.
+- **Painel Cartões**: fatura atual de cada cartão (aberta/fechada), valor das próximas, limite disponível e total a pagar. Clique no cartão para conferir a fatura item a item com o banco. O limite usado conta tudo que ainda não venceu, incluindo parcelas futuras.
+- **Não lance o pagamento da fatura** como saída: as compras já estão lançadas, e ele contaria tudo duas vezes.
 
 ### 📅 Filtro de Período
 

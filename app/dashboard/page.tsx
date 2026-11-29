@@ -31,6 +31,7 @@ import { Footer } from "@/components/footer";
 import { PeriodFilter } from "@/components/period-filter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/toggle-group";
 import { supabase } from "@/lib/supabase";
 import {
   extractInvestmentType,
@@ -385,44 +386,26 @@ export default function DashboardPage() {
 
             <div className="flex flex-wrap items-center gap-2">
               {membrosDoPeriodo.length >= 2 && (
-                <div
-                  role="radiogroup"
+                <SegmentedControl
                   aria-label="Filtrar por pessoa"
-                  className="inline-flex items-center gap-1 rounded-lg border border-border/60 bg-muted/70 p-1"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={selectedMemberId === null}
-                    onClick={() => setSelectedMemberId(null)}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
-                      selectedMemberId === null
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    <Users className="h-3.5 w-3.5" />
-                    Todos
-                  </button>
-                  {membrosDoPeriodo.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selectedMemberId === m.id}
-                      onClick={() => setSelectedMemberId(m.id)}
-                      className={cn(
-                        "rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
-                        selectedMemberId === m.id
-                          ? "bg-card text-foreground shadow-2xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {m.name}
-                    </button>
-                  ))}
-                </div>
+                  value={selectedMemberId ?? "__todos__"}
+                  onValueChange={(v) =>
+                    setSelectedMemberId(v === "__todos__" ? null : v)
+                  }
+                  className="gap-1 bg-muted/70 p-1"
+                  options={[
+                    {
+                      value: "__todos__",
+                      label: (
+                        <>
+                          <Users className="h-3.5 w-3.5" />
+                          Todos
+                        </>
+                      ),
+                    },
+                    ...membrosDoPeriodo.map((m) => ({ value: m.id, label: m.name })),
+                  ]}
+                />
               )}
 
               <PeriodFilter
@@ -506,40 +489,23 @@ export default function DashboardPage() {
                   </h2>
                 </div>
 
-                <div
-                  role="radiogroup"
+                <SegmentedControl
                   aria-label="Tipo de categoria"
-                  className="inline-flex items-center gap-1 rounded-lg border border-border/60 bg-muted/60 p-0.5"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={categoryTab === "expense"}
-                    onClick={() => setCategoryTab("expense")}
-                    className={cn(
-                      "rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
-                      categoryTab === "expense"
-                        ? "bg-card text-expense shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    Saídas
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={categoryTab === "income"}
-                    onClick={() => setCategoryTab("income")}
-                    className={cn(
-                      "rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
-                      categoryTab === "income"
-                        ? "bg-card text-income shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    Entradas
-                  </button>
-                </div>
+                  value={categoryTab}
+                  onValueChange={setCategoryTab}
+                  options={[
+                    {
+                      value: "expense",
+                      label: "Saídas",
+                      className: "data-[state=on]:text-expense",
+                    },
+                    {
+                      value: "income",
+                      label: "Entradas",
+                      className: "data-[state=on]:text-income",
+                    },
+                  ]}
+                />
               </div>
 
               {dadosCategorias.length > 0 ? (

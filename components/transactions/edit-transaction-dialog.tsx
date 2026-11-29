@@ -16,6 +16,15 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SegmentedControl } from "@/components/ui/toggle-group";
+import { DatePicker } from "@/components/ui/date-picker";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Popover,
   PopoverContent,
@@ -30,16 +39,19 @@ import {
   isInvestmentCategory,
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import { Transaction } from "@/types";
+import { formatShortDate, invoiceDueDate } from "@/lib/credit-card";
+import { CreditCard, Transaction } from "@/types";
 import {
   ArrowDownCircle,
   ArrowUpCircle,
   Check,
   ChevronsUpDown,
+  CreditCard as CreditCardIcon,
   Loader2,
   Plus,
   Trash,
   TrendingUp,
+  Wallet,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -49,7 +61,11 @@ interface EditTransactionDialogProps {
   onOpenChange: (open: boolean) => void;
   onSave: (id: string, data: Partial<Transaction>) => Promise<void>;
   onDelete: (id: string) => void;
+  cards?: CreditCard[];
 }
+
+/** Valor do seletor para compras cujo cartão foi removido (mantém a fatura original). */
+const KEEP_ORPHAN = "__keep__";
 
 function formatAmountToCurrency(value: number) {
   return new Intl.NumberFormat("pt-BR", {
@@ -64,6 +80,7 @@ export function EditTransactionDialog({
   onOpenChange,
   onSave,
   onDelete,
+  cards = [],
 }: EditTransactionDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -82,6 +99,7 @@ export function EditTransactionDialog({
             onClose={() => onOpenChange(false)}
             onSave={onSave}
             onDelete={onDelete}
+            cards={cards}
           />
         )}
       </DialogContent>
@@ -94,11 +112,13 @@ function EditTransactionForm({
   onClose,
   onSave,
   onDelete,
+  cards,
 }: {
   transaction: Transaction;
   onClose: () => void;
   onSave: (id: string, data: Partial<Transaction>) => Promise<void>;
   onDelete: (id: string) => void;
+  cards: CreditCard[];
 }) {
   const initialInvType = extractInvestmentType(transaction.category);
   const initialIsInv = isInvestmentCategory(transaction.category);
@@ -123,6 +143,18 @@ function EditTransactionForm({
   const [customInvestmentType, setCustomInvestmentType] = useState(
     initialIsInv && initialInvType && !initialIsPreset ? initialInvType : ""
   );
+  const originalCardExists = cards.some((c) => c.id === transaction.card_id);
+  const isOrphanCardPurchase = Boolean(transaction.card_due_date) && !originalCardExists;
+  // "" = conta; id do cartão; ou KEEP_ORPHAN quando o cartão foi removido
+  const [payment, setPayment] = useState<string>(
+    originalCardExists
+      ? (transaction.card_id as string)
+      : isOrphanCardPurchase
+      ? KEEP_ORPHAN
+      : ""
+  );
+  const showPayment =
+    editForm.type === "expense" && (cards.length > 0 || isOrphanCardPurchase);
   const [catOpen, setCatOpen] = useState(false);
   const [catSearch, setCatSearch] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -157,6 +189,29 @@ function EditTransactionForm({
       ? formatInvestmentCategory(resolvedInvestmentType)
       : editForm.category;
 
+    // Recalcula a fatura só se mudou o cartão ou a data da compra — assim
+    // parcelas (que já têm a fatura certa) não são deslocadas sem motivo.
+    const cardFields: Partial<Transaction> = {};
+    const effectivePayment = editForm.type === "expense" ? payment : "";
+    const originalDate = transaction.date.split("T")[0];
+    if (effectivePayment === "") {
+      if (transaction.card_id || transaction.card_due_date) {
+        cardFields.card_id = null;
+        cardFields.card_due_date = null;
+      }
+    } else if (effectivePayment !== KEEP_ORPHAN) {
+      const card = cards.find((c) => c.id === effectivePayment);
+      if (
+        card &&
+        (card.id !== transaction.card_id ||
+          editForm.date !== originalDate ||
+          !transaction.card_due_date)
+      ) {
+        cardFields.card_id = card.id;
+        cardFields.card_due_date = invoiceDueDate(editForm.date, card);
+      }
+    }
+
     setIsSaving(true);
     try {
       await onSave(transaction.id, {
@@ -165,6 +220,7 @@ function EditTransactionForm({
         category: finalCategory,
         date: editForm.date,
         type: editForm.type,
+        ...cardFields,
       });
       onClose();
     } catch (error) {
@@ -185,56 +241,42 @@ function EditTransactionForm({
   return (
     <form onSubmit={handleSave} className="space-y-4 py-1">
       {/* Tipo em abas */}
-      <div
-        role="radiogroup"
+      <SegmentedControl
         aria-label="Tipo de transação"
-        className="grid grid-cols-2 gap-1 rounded-lg border border-border/60 bg-muted/70 p-1"
-      >
-        <button
-          type="button"
-          role="radio"
-          aria-checked={editForm.type === "expense"}
-          onClick={() => {
-            const valida = categoriesForType("expense").includes(editForm.category);
-            setEditForm({
-              ...editForm,
-              type: "expense",
-              category: valida ? editForm.category : "",
-            });
-          }}
-          className={cn(
-            "flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all cursor-pointer",
-            editForm.type === "expense"
-              ? "bg-card text-expense shadow-2xs ring-1 ring-expense/20"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <ArrowDownCircle className="h-4 w-4" />
-          Saída
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={editForm.type === "income"}
-          onClick={() => {
-            const valida = categoriesForType("income").includes(editForm.category);
-            setEditForm({
-              ...editForm,
-              type: "income",
-              category: valida ? editForm.category : "",
-            });
-          }}
-          className={cn(
-            "flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all cursor-pointer",
-            editForm.type === "income"
-              ? "bg-card text-income shadow-2xs ring-1 ring-income/20"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <ArrowUpCircle className="h-4 w-4" />
-          Entrada
-        </button>
-      </div>
+        value={editForm.type}
+        onValueChange={(next) => {
+          const valida = categoriesForType(next).includes(editForm.category);
+          setEditForm({
+            ...editForm,
+            type: next,
+            category: valida ? editForm.category : "",
+          });
+        }}
+        className="grid w-full grid-cols-2 gap-1 p-1"
+        itemClassName="gap-2 px-3 py-1.5 text-sm"
+        options={[
+          {
+            value: "expense",
+            label: (
+              <>
+                <ArrowDownCircle className="h-4 w-4" />
+                Saída
+              </>
+            ),
+            className: "data-[state=on]:text-expense data-[state=on]:ring-1 data-[state=on]:ring-expense/20",
+          },
+          {
+            value: "income",
+            label: (
+              <>
+                <ArrowUpCircle className="h-4 w-4" />
+                Entrada
+              </>
+            ),
+            className: "data-[state=on]:text-income data-[state=on]:ring-1 data-[state=on]:ring-income/20",
+          },
+        ]}
+      />
 
       <div className="space-y-1.5">
         <Label htmlFor="edit-description">Descrição</Label>
@@ -268,14 +310,10 @@ function EditTransactionForm({
 
         <div className="space-y-1.5">
           <Label htmlFor="edit-date">Data</Label>
-          <Input
+          <DatePicker
             id="edit-date"
-            type="date"
             value={editForm.date}
-            onChange={(e) =>
-              setEditForm({ ...editForm, date: e.target.value })
-            }
-            className="tabular-nums"
+            onChange={(date) => setEditForm({ ...editForm, date })}
           />
         </div>
       </div>
@@ -371,6 +409,52 @@ function EditTransactionForm({
           </PopoverContent>
         </Popover>
       </div>
+
+      {showPayment && (
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-payment">Pagamento</Label>
+          <Select value={payment || "conta"} onValueChange={(v) => setPayment(v === "conta" ? "" : v)}>
+            <SelectTrigger id="edit-payment" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="conta">
+                <Wallet /> Conta / Pix (sai na hora)
+              </SelectItem>
+              {cards.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  <CreditCardIcon /> Cartão {c.name}
+                </SelectItem>
+              ))}
+              {isOrphanCardPurchase && transaction.card_due_date && (
+                <SelectItem value={KEEP_ORPHAN}>
+                  <CreditCardIcon /> Cartão removido (fatura{" "}
+                  {formatShortDate(transaction.card_due_date)})
+                </SelectItem>
+              )}
+            </SelectContent>
+          </Select>
+          {payment && payment !== KEEP_ORPHAN && (() => {
+            const card = cards.find((c) => c.id === payment);
+            if (!card) return null;
+            const unchanged =
+              card.id === transaction.card_id &&
+              editForm.date === transaction.date.split("T")[0] &&
+              transaction.card_due_date;
+            const due = unchanged
+              ? (transaction.card_due_date as string)
+              : invoiceDueDate(editForm.date, card);
+            return (
+              <p className="text-[11px] text-muted-foreground">
+                Sai da conta em{" "}
+                <strong className="tabular-nums text-foreground">
+                  {formatShortDate(due)}
+                </strong>
+              </p>
+            );
+          })()}
+        </div>
+      )}
 
       {isInvestment && (
         <div className="space-y-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3">

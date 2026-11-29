@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { Footer } from "@/components/footer";
 import { useTheme } from "@/components/theme-provider";
+import { Hint } from "@/components/ui/tooltip";
 
 const FLOATING_BUBBLES = [
   {
@@ -146,22 +147,23 @@ export default function LoginPage() {
 
       {/* Botão de tema */}
       <div className="relative z-10 flex justify-end px-4 pt-4 sm:px-8">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={toggleTheme}
-          className="text-muted-foreground hover:text-foreground"
-          title={theme === "dark" ? "Modo Claro" : "Modo Escuro"}
-          aria-label={
-            theme === "dark" ? "Ativar modo claro" : "Ativar modo escuro"
-          }
-        >
-          {theme === "dark" ? (
-            <Sun className="h-4 w-4" />
-          ) : (
-            <Moon className="h-4 w-4" />
-          )}
-        </Button>
+        <Hint label={theme === "dark" ? "Modo claro" : "Modo escuro"}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={toggleTheme}
+            className="text-muted-foreground hover:text-foreground"
+            aria-label={
+              theme === "dark" ? "Ativar modo claro" : "Ativar modo escuro"
+            }
+          >
+            {theme === "dark" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </Button>
+        </Hint>
       </div>
 
       {/* Tela centralizada de login */}

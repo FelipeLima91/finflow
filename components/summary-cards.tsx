@@ -8,6 +8,7 @@ import {
   TrendingDown,
   ArrowRight,
   Sparkles,
+  CreditCard as CreditCardIcon,
 } from "lucide-react";
 
 import { cn, parseLocalDate } from "@/lib/utils";
@@ -38,6 +39,7 @@ import {
   Pie,
   Cell,
 } from "recharts";
+import { Badge } from "@/components/ui/badge";
 
 interface SummaryCardsProps {
   /** Transações já filtradas pelo período selecionado. */
@@ -48,6 +50,12 @@ interface SummaryCardsProps {
   periodLabel: string;
   /** Rótulo do período anterior, ou null quando não há comparação. */
   previousLabel: string | null;
+  /**
+   * Cartão de crédito no período (opcional):
+   * - paid: faturas que vencem no período (já estão nas Saídas e no Saldo)
+   * - pending: compras feitas até o fim do período que só saem em faturas seguintes
+   */
+  cardSummary?: { paid: number; pending: number };
 }
 
 const CHART_COLORS = [
@@ -119,14 +127,9 @@ function Delta({
 
   return (
     <span className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span
-        className={cn(
-          "inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-semibold tabular-nums",
-          isGood ? "bg-income-muted text-income" : "bg-expense-muted text-expense"
-        )}
-      >
+      <Badge variant={isGood ? "income" : "expense"} className="gap-0.5 font-semibold">
         {isUp ? "▲" : "▼"} {Math.abs(change).toFixed(1).replace(".", ",")}%
-      </span>
+      </Badge>
       <span className="text-muted-foreground">vs {previousLabel}</span>
     </span>
   );
@@ -137,6 +140,7 @@ export function SummaryCards({
   previousTransacoes,
   periodLabel,
   previousLabel,
+  cardSummary,
 }: SummaryCardsProps) {
   const [entradaOpen, setEntradaOpen] = useState(false);
   const [saidaOpen, setSaidaOpen] = useState(false);
@@ -221,6 +225,32 @@ export function SummaryCards({
               </span>
             )}
           </div>
+
+          {cardSummary && (cardSummary.paid > 0 || cardSummary.pending > 0) && (
+            <div className="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-blue-100/80 tabular-nums">
+              <span className="inline-flex items-center gap-1.5">
+                <CreditCardIcon className="h-3.5 w-3.5 text-blue-200/80" />
+                Faturas no período {formatCurrency(cardSummary.paid)}
+              </span>
+              {cardSummary.pending > 0 && (
+                <span>
+                  A pagar depois{" "}
+                  <strong className="font-semibold text-amber-200">
+                    {formatCurrency(cardSummary.pending)}
+                  </strong>{" "}
+                  · Livre{" "}
+                  <strong
+                    className={cn(
+                      "font-semibold",
+                      saldoAtual - cardSummary.pending < 0 ? "text-rose-300" : "text-white"
+                    )}
+                  >
+                    {formatCurrency(saldoAtual - cardSummary.pending)}
+                  </strong>
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Barra visual Entradas vs Saídas */}
           <div className="relative mt-5 space-y-2">
@@ -384,6 +414,44 @@ export function SummaryCards({
               )}
             </div>
 
+            {cardSummary && (cardSummary.paid > 0 || cardSummary.pending > 0) && (
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-4 text-xs leading-relaxed text-muted-foreground space-y-1.5">
+                <p className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <CreditCardIcon className="h-3.5 w-3.5 text-primary" />
+                  Como o cartão entra no saldo
+                </p>
+                <p>
+                  Compras no crédito só saem do saldo no vencimento da fatura. As
+                  faturas que vencem neste período somam{" "}
+                  <strong className="text-foreground tabular-nums">
+                    {formatCurrency(cardSummary.paid)}
+                  </strong>{" "}
+                  (já incluídas nas saídas).
+                </p>
+                {cardSummary.pending > 0 && (
+                  <p>
+                    Outros{" "}
+                    <strong className="text-foreground tabular-nums">
+                      {formatCurrency(cardSummary.pending)}
+                    </strong>{" "}
+                    já foram gastos no cartão e saem nas próximas faturas. Descontando
+                    isso, sobram{" "}
+                    <strong
+                      className={cn(
+                        "tabular-nums",
+                        saldoAtual - cardSummary.pending < 0
+                          ? "text-expense"
+                          : "text-income"
+                      )}
+                    >
+                      {formatCurrency(saldoAtual - cardSummary.pending)}
+                    </strong>
+                    .
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-income/20 bg-income-muted/40 p-4 text-center">
                 <ArrowUpCircle className="mx-auto mb-1 h-4.5 w-4.5 text-income" />
@@ -489,9 +557,9 @@ function MetricCard({
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-muted-foreground">{label}</span>
             {count > 0 && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+              <Badge variant="muted" size="sm">
                 {count}
-              </span>
+              </Badge>
             )}
           </div>
           <div className={cn("flex h-9 w-9 items-center justify-center rounded-xl", iconClassName)}>

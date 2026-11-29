@@ -2,6 +2,13 @@
 
 import { useMemo, useState } from "react";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   AlertTriangle,
   PieChart as PieChartIcon,
   SlidersHorizontal,
@@ -21,6 +28,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Hint } from "@/components/ui/tooltip";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
 
 interface CategoryBreakdownProps {
   transacoes: Transaction[];
@@ -106,6 +116,8 @@ export function CategoryBreakdown({
     try {
       await onSaveBudget(selectedCat, val);
       setLimitInput("");
+    } catch {
+      // erro já avisado por toast; mantém o formulário como está
     } finally {
       setSaving(false);
     }
@@ -125,21 +137,22 @@ export function CategoryBreakdown({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground whitespace-nowrap">
+            <Badge variant="muted" size="sm">
               {periodLabel}
-            </span>
+            </Badge>
             {onSaveBudget && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setBudgetModalOpen(true)}
-                className="h-7 px-2 text-xs text-muted-foreground hover:text-primary"
-                title="Definir orçamento mensal por categoria"
-              >
-                <SlidersHorizontal className="mr-1 h-3 w-3" />
-                Limites
-              </Button>
+              <Hint label="Definir limite mensal por categoria">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setBudgetModalOpen(true)}
+                  className="h-7 px-2 text-xs text-muted-foreground hover:text-primary"
+                >
+                  <SlidersHorizontal className="mr-1 h-3 w-3" />
+                  Limites
+                </Button>
+              </Hint>
             )}
           </div>
         </div>
@@ -171,10 +184,10 @@ export function CategoryBreakdown({
                       </span>
                       <span className="truncate">{item.name}</span>
                       {isOver && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-expense-muted px-1.5 py-0.5 text-[10px] font-semibold text-expense">
-                          <AlertTriangle className="h-2.5 w-2.5" />
+                        <Badge variant="expense" size="xs" className="font-semibold">
+                          <AlertTriangle />
                           Passou
-                        </span>
+                        </Badge>
                       )}
                     </span>
                     <span className="shrink-0 tabular-nums">
@@ -197,17 +210,11 @@ export function CategoryBreakdown({
                       )}
                     </span>
                   </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className={cn(
-                        "h-full rounded-full transition-all duration-500",
-                        barColor
-                      )}
-                      style={{
-                        width: `${Math.min(100, Math.max(item.value > 0 ? 4 : 0, pct))}%`,
-                      }}
-                    />
-                  </div>
+                  <Progress
+                    value={Math.max(item.value > 0 ? 4 : 0, pct)}
+                    indicatorClassName={barColor}
+                    aria-label={`${item.name}: ${pct.toFixed(0)}%`}
+                  />
                 </li>
               );
             })}
@@ -241,18 +248,19 @@ export function CategoryBreakdown({
                   <Label htmlFor="budget-cat" className="text-xs">
                     Categoria
                   </Label>
-                  <select
-                    id="budget-cat"
-                    value={selectedCat}
-                    onChange={(e) => setSelectedCat(e.target.value)}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                  <Select value={selectedCat} onValueChange={setSelectedCat}>
+                    <SelectTrigger id="budget-cat" className="w-full">
+                      <SelectValue placeholder="Escolha..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {EXPENSE_CATEGORIES.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          <span className="text-muted-foreground">{getCategoryIcon(c)}</span>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-1">
@@ -303,7 +311,7 @@ export function CategoryBreakdown({
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            onClick={() => onDeleteBudget(b.id)}
+                            onClick={() => onDeleteBudget(b.id).catch(() => {})}
                             aria-label={`Remover limite de ${b.category}`}
                             className="h-7 w-7 text-muted-foreground hover:text-destructive"
                           >

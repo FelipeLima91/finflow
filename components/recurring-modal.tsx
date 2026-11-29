@@ -2,6 +2,14 @@
 
 import { useMemo, useState } from "react";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { toast } from "sonner";
+import {
   CheckCircle2,
   Loader2,
   Plus,
@@ -105,6 +113,8 @@ export function RecurringModal({
       setDescription("");
       setAmount("");
       setShowAdd(false);
+    } catch {
+      // erro já avisado por toast; mantém o formulário como está
     } finally {
       setBusy(false);
     }
@@ -127,6 +137,13 @@ export function RecurringModal({
         };
       });
       await onApplyPending(items);
+      toast.success(
+        items.length === 1
+          ? "1 conta fixa lançada"
+          : `${items.length} contas fixas lançadas`
+      );
+    } catch {
+      // erro já avisado por toast; mantém o formulário como está
     } finally {
       setBusy(false);
     }
@@ -269,18 +286,19 @@ export function RecurringModal({
                   <Label htmlFor="rec-cat" className="text-xs">
                     Categoria
                   </Label>
-                  <select
-                    id="rec-cat"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {categories.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                  <Select value={category} onValueChange={setCategory}>
+                    <SelectTrigger id="rec-cat" className="w-full">
+                      <SelectValue placeholder="Escolha..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categories.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          <span className="text-muted-foreground">{getCategoryIcon(c)}</span>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-1">
@@ -374,7 +392,7 @@ export function RecurringModal({
                         variant="ghost"
                         size="icon-sm"
                         disabled={busy}
-                        onClick={() => onDeleteTemplate(tpl.id)}
+                        onClick={() => onDeleteTemplate(tpl.id).catch(() => {})}
                         aria-label={`Remover ${tpl.description}`}
                         className="text-muted-foreground hover:text-destructive"
                       >

@@ -1,16 +1,28 @@
 "use client";
 
 import * as React from "react";
+import { DatePicker } from "@/components/ui/date-picker";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { SegmentedControl } from "@/components/ui/toggle-group";
 import {
   ArrowDownCircle,
   ArrowUpCircle,
   Check,
   ChevronsUpDown,
+  CreditCard as CreditCardIcon,
   Layers,
   Loader2,
   Plus,
   Repeat,
+  Settings2,
   TrendingUp,
+  Wallet,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -23,6 +35,12 @@ import {
   isInvestmentCategory,
 } from "@/lib/constants";
 import { addMonthsClamped, formatCurrency } from "@/lib/period";
+import {
+  formatShortDate,
+  invoiceClosingDate,
+  invoiceDueDate,
+  personName,
+} from "@/lib/credit-card";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -41,9 +59,23 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 
-import { RecurringTemplate, Transaction } from "@/types";
+import { CreditCard, Profile, RecurringTemplate, Transaction } from "@/types";
+import { Hint } from "@/components/ui/tooltip";
+import { Badge } from "@/components/ui/badge";
 
 interface NewTransactionFormProps {
+  /** "drawer": dentro do painel do celular (sem o cabeçalho próprio). */
+  variant?: "card" | "drawer";
+  /** Chamado depois de salvar com sucesso, com um resumo ("Saída adicionada"). */
+  onSaved?: (label: string) => void;
+  /** Cartões cadastrados. Vazio = só aparece o atalho para cadastrar. */
+  cards?: CreditCard[];
+  /** Abre o gerenciador de cartões. */
+  onManageCards?: () => void;
+  /** Pessoas da conta (para mostrar o dono de cada cartão). */
+  members?: Profile[];
+  /** Quanto do limite de cada cartão já está ocupado (id → valor). */
+  cardUsed?: Record<string, number>;
   onSave: (dados: Omit<Transaction, "id">) => Promise<void>;
   onSaveMany?: (dados: Omit<Transaction, "id">[]) => Promise<void>;
   onSaveRecurring?: (
@@ -75,6 +107,12 @@ function todayLocal(): string {
 }
 
 export function NewTransactionForm({
+  variant = "card",
+  onSaved,
+  cards = [],
+  onManageCards,
+  cardUsed = {},
+  members = [],
   onSave,
   onSaveMany,
   onSaveRecurring,
@@ -88,6 +126,10 @@ export function NewTransactionForm({
   const [date, setDate] = React.useState(todayLocal());
   const [installments, setInstallments] = React.useState(1);
   const [isRecurring, setIsRecurring] = React.useState(false);
+  // Forma de pagamento da saída. Fica selecionada entre lançamentos — facilita
+  // registrar várias compras da fatura em sequência.
+  const [paymentMode, setPaymentMode] = React.useState<"conta" | "credito">("conta");
+  const [cardId, setCardId] = React.useState<string | null>(null);
 
   // Campos específicos quando a categoria é Investimento
   const [investmentType, setInvestmentType] = React.useState<string>("CDB");
@@ -104,6 +146,17 @@ export function NewTransactionForm({
     type === "entrada" ? QUICK_INCOME_CATEGORIES : QUICK_EXPENSE_CATEGORIES;
 
   const isInvestment = isInvestmentCategory(category);
+  // Cartão só vale para saída no crédito; sem escolha explícita (ou se o
+  // escolhido foi removido), usa o primeiro cadastrado.
+  const isCredit = type === "saida" && paymentMode === "credito";
+  const selectedCard = isCredit
+    ? cards.find((c) => c.id === cardId) ?? cards[0] ?? null
+    : null;
+  const cardLimit = selectedCard?.credit_limit ? Number(selectedCard.credit_limit) : null;
+  const cardAvailable =
+    selectedCard && cardLimit !== null
+      ? cardLimit - (cardUsed[selectedCard.id] ?? 0)
+      : null;
   const resolvedInvestmentType =
     investmentType === "Outro"
       ? customInvestmentType.trim()
@@ -146,6 +199,15 @@ export function NewTransactionForm({
       ? Math.round((numericAmount / installments) * 100) / 100
       : numericAmount;
 
+  // Prévia de quando a compra sai da conta
+  const invoicePreview = selectedCard
+    ? {
+        firstDue: invoiceDueDate(date, selectedCard, 0),
+        lastDue: invoiceDueDate(date, selectedCard, installments - 1),
+        closing: invoiceClosingDate(invoiceDueDate(date, selectedCard, 0), selectedCard),
+      }
+    : null;
+
   const hasValidDescription = isInvestment
     ? Boolean(
         description.trim() ||
@@ -166,7 +228,8 @@ export function NewTransactionForm({
       !hasValidDescription ||
       numericAmount <= 0 ||
       !category ||
-      !isInvestmentTypeValid
+      !isInvestmentTypeValid ||
+      (isCredit && !selectedCard)
     ) {
       return;
     }
@@ -214,6 +277,11 @@ export function NewTransactionForm({
             category: finalCategory,
             type: dbType,
             date: addMonthsClamped(localDate, i),
+            // Parcela i cai i faturas depois da primeira
+            ...(selectedCard && {
+              card_id: selectedCard.id,
+              card_due_date: invoiceDueDate(date, selectedCard, i),
+            }),
           })
         );
         await onSaveMany(items);
@@ -224,9 +292,13 @@ export function NewTransactionForm({
           category: finalCategory,
           type: dbType,
           date: localDate,
+          ...(selectedCard && {
+            card_id: selectedCard.id,
+            card_due_date: invoiceDueDate(date, selectedCard, 0),
+          }),
         });
 
-        if (isRecurring && onSaveRecurring) {
+        if (isRecurring && !selectedCard && onSaveRecurring) {
           const day = Number(date.split("-")[2]) || 5;
           await onSaveRecurring({
             description: finalDescription,
@@ -251,6 +323,16 @@ export function NewTransactionForm({
       setInvestmentAsset("");
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 2200);
+      onSaved?.(
+        installments > 1 && dbType === "expense"
+          ? `Lançado em ${installments}x`
+          : dbType === "income"
+          ? "Entrada adicionada"
+          : "Saída adicionada"
+      );
+    } catch {
+      // O erro já foi avisado (toast) por quem salvou; mantém os campos
+      // preenchidos para a pessoa tentar de novo.
     } finally {
       setIsSubmitting(false);
     }
@@ -260,6 +342,7 @@ export function NewTransactionForm({
 
   return (
     <div className="h-fit min-w-0">
+      {variant === "card" && (
       <div className="mb-4 flex items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-foreground">
@@ -270,50 +353,46 @@ export function NewTransactionForm({
           </p>
         </div>
         {justSaved && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-income-muted px-2.5 py-0.5 text-[11px] font-semibold text-income animate-in fade-in">
-            <Check className="h-3 w-3" /> Salvo
-          </span>
+          <Badge variant="income" size="sm" className="font-semibold animate-in fade-in">
+            <Check /> Salvo
+          </Badge>
         )}
       </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Seletor de tipo com preenchimento semântico */}
-        <div
-          role="radiogroup"
+        <SegmentedControl
           aria-label="Tipo de transação"
-          className="grid grid-cols-2 gap-1.5 rounded-xl border border-border/60 bg-muted/60 p-1"
-        >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={type === "saida"}
-            onClick={() => handleTypeChange("saida")}
-            className={cn(
-              "flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-all cursor-pointer",
-              type === "saida"
-                ? "bg-expense text-expense-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <ArrowDownCircle className="h-4 w-4" />
-            Saída
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={type === "entrada"}
-            onClick={() => handleTypeChange("entrada")}
-            className={cn(
-              "flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-all cursor-pointer",
-              type === "entrada"
-                ? "bg-income text-income-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <ArrowUpCircle className="h-4 w-4" />
-            Entrada
-          </button>
-        </div>
+          value={type}
+          onValueChange={handleTypeChange}
+          className="grid w-full grid-cols-2 gap-1.5 rounded-xl p-1"
+          itemClassName="gap-2 rounded-lg px-3 py-2 text-sm font-semibold"
+          options={[
+            {
+              value: "saida",
+              label: (
+                <>
+                  <ArrowDownCircle className="h-4 w-4" />
+                  Saída
+                </>
+              ),
+              className:
+                "data-[state=on]:bg-expense data-[state=on]:text-expense-foreground data-[state=on]:shadow-xs",
+            },
+            {
+              value: "entrada",
+              label: (
+                <>
+                  <ArrowUpCircle className="h-4 w-4" />
+                  Entrada
+                </>
+              ),
+              className:
+                "data-[state=on]:bg-income data-[state=on]:text-income-foreground data-[state=on]:shadow-xs",
+            },
+          ]}
+        />
 
         {/* Valor em destaque */}
         <div className="space-y-1.5">
@@ -363,13 +442,11 @@ export function NewTransactionForm({
 
           <div className="space-y-1.5">
             <Label htmlFor="data">Data</Label>
-            <Input
+            <DatePicker
               id="data"
-              type="date"
               value={date}
               max={todayLocal()}
-              onChange={(e) => setDate(e.target.value)}
-              className="tabular-nums"
+              onChange={setDate}
             />
           </div>
         </div>
@@ -559,33 +636,196 @@ export function NewTransactionForm({
           </div>
         )}
 
+        {/* Forma de pagamento (só saída): Conta ou Crédito — os cartões só aparecem no Crédito */}
+        {type === "saida" && (cards.length > 0 || onManageCards) && (
+          <div className="space-y-2">
+            <Label>Pagamento</Label>
+            <SegmentedControl
+              aria-label="Forma de pagamento"
+              value={isCredit ? "credito" : "conta"}
+              onValueChange={(mode) => {
+                setPaymentMode(mode);
+                if (mode === "credito") setIsRecurring(false);
+              }}
+              className="grid w-full grid-cols-2 gap-1.5 rounded-xl p-1"
+              itemClassName="py-1.5 font-semibold [&_svg]:h-3.5 [&_svg]:w-3.5 data-[state=on]:text-primary data-[state=on]:ring-1 data-[state=on]:ring-primary/20 data-[state=on]:shadow-xs"
+              options={[
+                {
+                  value: "conta",
+                  label: (
+                    <>
+                      <Wallet /> Conta / Pix
+                    </>
+                  ),
+                },
+                {
+                  value: "credito",
+                  label: (
+                    <>
+                      <CreditCardIcon /> Crédito
+                    </>
+                  ),
+                },
+              ]}
+            />
+
+            {isCredit && (
+              <div className="space-y-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3 animate-in fade-in">
+                {cards.length === 0 ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Nenhum cartão cadastrado.
+                    </p>
+                    {onManageCards && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={onManageCards}
+                        className="h-7 bg-card text-xs"
+                      >
+                        <Plus className="mr-1 h-3 w-3" /> Cadastrar cartão
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap gap-1.5">
+                        {cards.map((card) => {
+                          const active = selectedCard?.id === card.id;
+                          const owner = members.find((m) => m.id === card.owner_id);
+                          const ownerFirstName = owner
+                            ? personName(owner).split(/\s+/)[0]
+                            : null;
+                          return (
+                            <button
+                              key={card.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setCardId(card.id)}
+                              className={cn(
+                                "max-w-full truncate rounded-full border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
+                                active
+                                  ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+                              )}
+                            >
+                              {card.name}
+                              {ownerFirstName && (
+                                <span className={cn("font-normal", active ? "opacity-80" : "opacity-70")}>
+                                  {" "}
+                                  · {ownerFirstName}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {onManageCards && (
+                        <Hint label="Configurar cartões">
+                          <button
+                            type="button"
+                            onClick={onManageCards}
+                            aria-label="Configurar cartões"
+                            className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-primary cursor-pointer"
+                          >
+                            <Settings2 className="h-3.5 w-3.5" />
+                          </button>
+                        </Hint>
+                      )}
+                    </div>
+
+                    {invoicePreview && (
+                      <p className="text-[11px] leading-snug text-primary">
+                        {installments > 1 ? (
+                          <>
+                            Sai da conta em {installments} faturas: de{" "}
+                            <strong className="tabular-nums">
+                              {formatShortDate(invoicePreview.firstDue)}
+                            </strong>{" "}
+                            a{" "}
+                            <strong className="tabular-nums">
+                              {formatShortDate(invoicePreview.lastDue)}
+                            </strong>
+                            .
+                          </>
+                        ) : (
+                          <>
+                            Cai na fatura que vira em{" "}
+                            <strong className="tabular-nums">
+                              {formatShortDate(invoicePreview.closing)}
+                            </strong>{" "}
+                            e sai da conta em{" "}
+                            <strong className="tabular-nums">
+                              {formatShortDate(invoicePreview.firstDue)}
+                            </strong>
+                            .
+                          </>
+                        )}
+                      </p>
+                    )}
+
+                    {cardAvailable !== null && (
+                      <p
+                        className={cn(
+                          "text-[11px] tabular-nums",
+                          numericAmount > cardAvailable
+                            ? "font-semibold text-expense"
+                            : "text-muted-foreground"
+                        )}
+                      >
+                        {numericAmount > cardAvailable
+                          ? `Passa do limite disponível (${formatCurrency(cardAvailable)})`
+                          : `Limite disponível: ${formatCurrency(cardAvailable)}`}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Opções extras: Parcelamento (saída) e Fixa mensal */}
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           {type === "saida" && onSaveMany && (
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
-              <Layers className="h-3.5 w-3.5 text-primary" />
-              <span>Parcelas:</span>
-              <select
+            <Select
+              value={String(installments)}
+              onValueChange={(v) => {
+                const val = Number(v);
+                setInstallments(val);
+                if (val > 1) setIsRecurring(false);
+              }}
+            >
+              <SelectTrigger
+                size="sm"
                 aria-label="Número de parcelas"
-                value={installments}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setInstallments(val);
-                  if (val > 1) setIsRecurring(false);
-                }}
-                className="bg-transparent font-semibold text-foreground outline-none cursor-pointer"
+                className="h-8 gap-1.5 rounded-lg border-border/70 bg-muted/40 px-2.5 text-xs text-muted-foreground shadow-none dark:bg-muted/40"
               >
-                <option value={1}>À vista (1x)</option>
+                <Layers className="h-3.5 w-3.5 text-primary" />
+                <span>Parcelas:</span>
+                <span className="font-semibold text-foreground">
+                  <SelectValue />
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="1">À vista (1x)</SelectItem>
                 {[2, 3, 4, 5, 6, 8, 10, 12, 18, 24].map((n) => (
-                  <option key={n} value={n}>
+                  <SelectItem key={n} value={String(n)}>
                     {n}x
-                  </option>
+                    {numericAmount > 0 && (
+                      <span className="text-muted-foreground font-normal">
+                        {" "}de {formatCurrency(Math.round((numericAmount / n) * 100) / 100)}
+                      </span>
+                    )}
+                  </SelectItem>
                 ))}
-              </select>
-            </label>
+              </SelectContent>
+            </Select>
           )}
 
-          {installments === 1 && onSaveRecurring && (
+          {installments === 1 && !selectedCard && onSaveRecurring && (
             <button
               type="button"
               onClick={() => setIsRecurring((prev) => !prev)}
@@ -611,7 +851,8 @@ export function NewTransactionForm({
             !hasValidDescription ||
             numericAmount <= 0 ||
             !category ||
-            !isInvestmentTypeValid
+            !isInvestmentTypeValid ||
+            (isCredit && !selectedCard)
           }
           className="w-full"
         >

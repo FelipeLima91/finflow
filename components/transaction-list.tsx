@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { exportTransactionsCsv } from "@/lib/period";
 import { cn, parseLocalDate } from "@/lib/utils";
-import { Transaction } from "@/types";
+import { CreditCard, Transaction } from "@/types";
 import {
   ArrowRight,
   Download,
@@ -22,15 +22,19 @@ import { useMemo, useState } from "react";
 import { DeleteTransactionDialog } from "./transactions/delete-transaction-dialog";
 import { EditTransactionDialog } from "./transactions/edit-transaction-dialog";
 import { TransactionTable } from "./transactions/transaction-table";
+import { SegmentedControl } from "@/components/ui/toggle-group";
+import { Hint } from "@/components/ui/tooltip";
+import { Badge } from "@/components/ui/badge";
 
 interface TransactionListProps {
   transacoes: Transaction[];
   periodLabel?: string;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => Promise<void>;
   onUpdate: (id: string, transaction: Partial<Transaction>) => Promise<void>;
   onOpenRecurring?: () => void;
   pendingRecurringCount?: number;
   limit?: number;
+  cards?: CreditCard[];
 }
 
 type TypeFilter = "all" | "expense" | "income";
@@ -43,6 +47,7 @@ export function TransactionList({
   onOpenRecurring,
   pendingRecurringCount = 0,
   limit,
+  cards = [],
 }: TransactionListProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isEditingModal, setIsEditingModal] = useState(false);
@@ -110,10 +115,14 @@ export function TransactionList({
   };
 
   const onConfirmDelete = async () => {
-    if (deleteId) {
+    if (!deleteId) return;
+    try {
       await onDelete(deleteId);
-      setDeleteId(null);
       setEditingTransaction(null);
+    } catch {
+      // erro já avisado por toast; o modal de edição continua aberto
+    } finally {
+      setDeleteId(null);
     }
   };
 
@@ -128,61 +137,64 @@ export function TransactionList({
             Últimas Movimentações
           </h2>
           {transacoes.length > 0 && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+            <Badge variant="muted" size="sm">
               {filteredTransactions.length}
-            </span>
+            </Badge>
           )}
         </div>
 
         <div className="flex items-center gap-1.5">
           {onOpenRecurring && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onOpenRecurring}
-              className="h-8 text-xs gap-1.5"
-              title="Gerenciar contas fixas mensais"
-            >
-              <Repeat className="h-3.5 w-3.5 text-primary" />
-              <span>Fixas</span>
-              {pendingRecurringCount > 0 && (
-                <span className="rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-bold text-primary-foreground">
-                  {pendingRecurringCount}
-                </span>
-              )}
-            </Button>
+            <Hint label="Gerenciar contas fixas mensais">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenRecurring}
+                className="h-8 text-xs gap-1.5"
+              >
+                <Repeat className="h-3.5 w-3.5 text-primary" />
+                <span>Fixas</span>
+                {pendingRecurringCount > 0 && (
+                  <Badge size="xs" className="font-bold">
+                    {pendingRecurringCount}
+                  </Badge>
+                )}
+              </Button>
+            </Hint>
           )}
 
           {filteredTransactions.length > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                exportTransactionsCsv(filteredTransactions, periodLabel)
-              }
-              className="h-8 text-xs gap-1.5"
-              title="Exportar movimentações visíveis para CSV"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">CSV</span>
-            </Button>
+            <Hint label="Exportar as movimentações visíveis (CSV)">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  exportTransactionsCsv(filteredTransactions, periodLabel, cards)
+                }
+                className="h-8 text-xs gap-1.5"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">CSV</span>
+              </Button>
+            </Hint>
           )}
 
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => setIsEditing(!isEditing)}
-            title={isEditing ? "Concluir edição" : "Ativar modo de edição"}
-            aria-label={isEditing ? "Concluir edição" : "Ativar modo de edição"}
-            className={cn(
-              "md:hidden",
-              isEditing ? "text-primary bg-muted" : "text-muted-foreground"
-            )}
-          >
-            <Pencil className="h-4 w-4" />
-          </Button>
+          <Hint label={isEditing ? "Concluir edição" : "Ativar modo de edição"}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setIsEditing(!isEditing)}
+              aria-label={isEditing ? "Concluir edição" : "Ativar modo de edição"}
+              className={cn(
+                "md:hidden",
+                isEditing ? "text-primary bg-muted" : "text-muted-foreground"
+              )}
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+          </Hint>
         </div>
       </div>
 
@@ -210,35 +222,17 @@ export function TransactionList({
             )}
           </div>
 
-          <div
-            role="radiogroup"
+          <SegmentedControl
             aria-label="Filtrar por tipo"
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border/60 bg-muted/60 p-0.5"
-          >
-            {(
-              [
-                { value: "all", label: "Todas" },
-                { value: "expense", label: "Saídas" },
-                { value: "income", label: "Entradas" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                role="radio"
-                aria-checked={typeFilter === opt.value}
-                onClick={() => setTypeFilter(opt.value)}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
-                  typeFilter === opt.value
-                    ? "bg-card text-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+            value={typeFilter}
+            onValueChange={setTypeFilter}
+            className="shrink-0"
+            options={[
+              { value: "all", label: "Todas" },
+              { value: "expense", label: "Saídas" },
+              { value: "income", label: "Entradas" },
+            ]}
+          />
         </div>
       )}
 
@@ -248,6 +242,7 @@ export function TransactionList({
             transactions={displayedTransactions}
             isEditing={isEditing}
             onEdit={openEditModal}
+            cards={cards}
             emptyMessage={
               hasActiveFilters
                 ? "Nenhum lançamento encontrado com esse filtro."
@@ -270,20 +265,22 @@ export function TransactionList({
                   <DialogTitle>
                     Histórico de Transações ({transacoes.length})
                   </DialogTitle>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => setIsEditingModal(!isEditingModal)}
-                    title={isEditingModal ? "Concluir edição" : "Modo de edição"}
-                    className={cn(
-                      "md:hidden",
-                      isEditingModal
-                        ? "text-primary bg-muted"
-                        : "text-muted-foreground"
-                    )}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
+                  <Hint label={isEditingModal ? "Concluir edição" : "Modo de edição"}>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => setIsEditingModal(!isEditingModal)}
+                    aria-label={isEditingModal ? "Concluir edição" : "Modo de edição"}
+                      className={cn(
+                        "md:hidden",
+                        isEditingModal
+                          ? "text-primary bg-muted"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  </Hint>
                 </DialogHeader>
 
                 <div className="relative mt-2">
@@ -319,6 +316,7 @@ export function TransactionList({
                             transactions={groupTransacoes}
                             isEditing={isEditingModal}
                             onEdit={openEditModal}
+                            cards={cards}
                           />
                         </div>
                       )
@@ -341,6 +339,7 @@ export function TransactionList({
         onOpenChange={(open) => !open && setEditingTransaction(null)}
         onSave={onUpdate}
         onDelete={handleDeleteFromModal}
+        cards={cards}
       />
 
       <DeleteTransactionDialog

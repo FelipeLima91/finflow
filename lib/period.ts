@@ -1,4 +1,4 @@
-import { Transaction } from "@/types";
+import { CreditCard, Transaction } from "@/types";
 import { parseLocalDate } from "@/lib/utils";
 
 /** "all" para tudo, ou uma chave de mês no formato "YYYY-MM". */
@@ -96,8 +96,22 @@ export function addMonthsClamped(dateStr: string, monthsToAdd: number): string {
 }
 
 /** Exporta transações para CSV compatível com Excel em PT-BR (BOM UTF-8 + `;`). */
-export function exportTransactionsCsv(transacoes: Transaction[], label: string): void {
-  const header = ["Data", "Descrição", "Categoria", "Tipo", "Valor", "Quem lançou"];
+export function exportTransactionsCsv(
+  transacoes: Transaction[],
+  label: string,
+  cards: CreditCard[] = []
+): void {
+  const cardNames = new Map(cards.map((c) => [c.id, c.name]));
+  const header = [
+    "Data",
+    "Descrição",
+    "Categoria",
+    "Tipo",
+    "Valor",
+    "Quem lançou",
+    "Pagamento",
+    "Vencimento da fatura",
+  ];
   const escape = (v: string) => {
     // Neutraliza CSV Formula Injection (=CMD, +..., -..., @...) no Excel/Sheets
     const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
@@ -110,7 +124,13 @@ export function exportTransactionsCsv(transacoes: Transaction[], label: string):
     const amount = Number(t.amount).toFixed(2).replace(".", ",");
     const author =
       t.author?.display_name || t.author?.email?.split("@")[0] || "—";
-    return [date, t.description, t.category, typeLabel, amount, author]
+    const payment = t.card_due_date
+      ? `Cartão ${(t.card_id && cardNames.get(t.card_id)) || ""}`.trim()
+      : "Conta";
+    const dueDate = t.card_due_date
+      ? parseLocalDate(t.card_due_date).toLocaleDateString("pt-BR")
+      : "";
+    return [date, t.description, t.category, typeLabel, amount, author, payment, dueDate]
       .map(escape)
       .join(";");
   });

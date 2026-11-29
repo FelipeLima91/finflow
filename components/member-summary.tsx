@@ -6,6 +6,9 @@ import { Transaction, Profile } from "@/types";
 import { formatCurrency } from "@/lib/period";
 import { cn } from "@/lib/utils";
 import { AuthorBadge } from "@/components/transactions/author-badge";
+import { Payer, personName } from "@/lib/credit-card";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
 
 interface MemberSummaryProps {
   /** Transações já filtradas pelo período (antes do filtro por membro). */
@@ -13,7 +16,19 @@ interface MemberSummaryProps {
   periodLabel: string;
   selectedMemberId?: string | null;
   onSelectMember?: (memberId: string | null) => void;
+  /**
+   * Quem pagou cada lançamento. Padrão: quem lançou. Com cartões com dono,
+   * a compra no cartão conta para o dono do cartão.
+   */
+  resolvePayer?: (t: Transaction) => Payer;
+  /** Mostra a nota explicando que o cartão conta para o dono. */
+  hasCardOwners?: boolean;
 }
+
+const defaultPayer = (t: Transaction): Payer => ({
+  key: t.author?.id ?? t.user_id ?? "desconhecido",
+  author: t.author ?? null,
+});
 
 interface MemberTotals {
   key: string;
@@ -29,20 +44,20 @@ export function MemberSummary({
   periodLabel,
   selectedMemberId,
   onSelectMember,
+  resolvePayer = defaultPayer,
+  hasCardOwners = false,
 }: MemberSummaryProps) {
   const members = useMemo(() => {
     const map = new Map<string, MemberTotals>();
 
     for (const t of transacoes) {
-      const key = t.author?.id ?? t.user_id ?? "desconhecido";
-      const name =
-        t.author?.display_name ||
-        t.author?.email?.split("@")[0] ||
-        "Sem autor";
+      const payer = resolvePayer(t);
+      const key = payer.key;
+      const name = payer.author ? personName(payer.author) : "Sem autor";
       const entry = map.get(key) ?? {
         key,
         name,
-        author: t.author ?? null,
+        author: payer.author,
         income: 0,
         expense: 0,
         count: 0,
@@ -58,7 +73,7 @@ export function MemberSummary({
     return Array.from(map.values()).sort(
       (a, b) => b.income + b.expense - (a.income + a.expense)
     );
-  }, [transacoes]);
+  }, [transacoes, resolvePayer]);
 
   // Só faz sentido com mais de uma pessoa lançando (some no modo visitante).
   if (members.length < 2) return null;
@@ -90,9 +105,9 @@ export function MemberSummary({
           <Users className="h-4 w-4 text-primary" />
           <h2 className="text-base font-semibold text-foreground">Por pessoa</h2>
         </div>
-        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+        <Badge variant="muted" size="sm">
           {periodLabel}
-        </span>
+        </Badge>
       </div>
 
       <ul className="space-y-3">
@@ -117,7 +132,7 @@ export function MemberSummary({
                 )}
               >
                 <div className="flex items-center gap-3">
-                  <AuthorBadge author={member.author} size="md" />
+                  <AuthorBadge author={member.author} size="md" withTooltip={false} />
 
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-foreground">
@@ -142,12 +157,11 @@ export function MemberSummary({
                   </div>
                 </div>
 
-                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary/75 transition-all duration-500"
-                    style={{ width: `${sharePct}%` }}
-                  />
-                </div>
+                <Progress
+                  value={sharePct}
+                  indicatorClassName="bg-primary/75"
+                  aria-label={`${member.name}: ${sharePct}% das saídas`}
+                />
               </button>
             </li>
           );
@@ -157,6 +171,11 @@ export function MemberSummary({
       {/* Acerto automático 50/50 das despesas */}
       {totalExpensesAll > 0 && members.length === 2 && (
         <div className="mt-4 rounded-xl border border-border/70 bg-muted/40 px-3 py-2.5 text-xs">
+          {hasCardOwners && (
+            <p className="mb-1.5 text-[11px] text-muted-foreground">
+              Compras no cartão contam para o dono do cartão.
+            </p>
+          )}
           {settlement ? (
             <div className="flex items-center gap-2 text-foreground">
               <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-primary" />
