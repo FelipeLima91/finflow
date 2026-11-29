@@ -39,6 +39,7 @@ import {
   Pie,
   Cell,
 } from "recharts";
+import { Badge } from "@/components/ui/badge";
 
 interface SummaryCardsProps {
   /** Transações já filtradas pelo período selecionado. */
@@ -126,14 +127,9 @@ function Delta({
 
   return (
     <span className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span
-        className={cn(
-          "inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-semibold tabular-nums",
-          isGood ? "bg-income-muted text-income" : "bg-expense-muted text-expense"
-        )}
-      >
+      <Badge variant={isGood ? "income" : "expense"} className="gap-0.5 font-semibold">
         {isUp ? "▲" : "▼"} {Math.abs(change).toFixed(1).replace(".", ",")}%
-      </span>
+      </Badge>
       <span className="text-muted-foreground">vs {previousLabel}</span>
     </span>
   );
@@ -561,9 +557,9 @@ function MetricCard({
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-muted-foreground">{label}</span>
             {count > 0 && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+              <Badge variant="muted" size="sm">
                 {count}
-              </span>
+              </Badge>
             )}
           </div>
           <div className={cn("flex h-9 w-9 items-center justify-center rounded-xl", iconClassName)}>

@@ -7,6 +7,8 @@ import { formatCurrency } from "@/lib/period";
 import { cn } from "@/lib/utils";
 import { AuthorBadge } from "@/components/transactions/author-badge";
 import { Payer, personName } from "@/lib/credit-card";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
 
 interface MemberSummaryProps {
   /** Transações já filtradas pelo período (antes do filtro por membro). */
@@ -103,9 +105,9 @@ export function MemberSummary({
           <Users className="h-4 w-4 text-primary" />
           <h2 className="text-base font-semibold text-foreground">Por pessoa</h2>
         </div>
-        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+        <Badge variant="muted" size="sm">
           {periodLabel}
-        </span>
+        </Badge>
       </div>
 
       <ul className="space-y-3">
@@ -155,12 +157,11 @@ export function MemberSummary({
                   </div>
                 </div>
 
-                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary/75 transition-all duration-500"
-                    style={{ width: `${sharePct}%` }}
-                  />
-                </div>
+                <Progress
+                  value={sharePct}
+                  indicatorClassName="bg-primary/75"
+                  aria-label={`${member.name}: ${sharePct}% das saídas`}
+                />
               </button>
             </li>
           );

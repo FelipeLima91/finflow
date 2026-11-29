@@ -11,6 +11,7 @@ import { CreditCard, Transaction } from "@/types";
 import { CreditCard as CreditCardIcon, Pencil, Receipt } from "lucide-react";
 import { AuthorBadge } from "./author-badge";
 import { Hint } from "@/components/ui/tooltip";
+import { Badge } from "@/components/ui/badge";
 
 interface TransactionTableProps {
   transactions: Transaction[];
@@ -122,9 +123,11 @@ export function TransactionTable({
                         "removido"
                       } · sai da conta em ${formatShortDate(transaction.card_due_date)}`}
                     >
-                    <span
+                    <Badge
+                      variant="info"
+                      size="xs"
                       tabIndex={0}
-                      className="inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-primary/10 px-1.5 py-px font-medium text-primary [&_svg]:h-3 [&_svg]:w-3 [&_svg]:shrink-0"
+                      className="min-w-0 shrink text-[11px]"
                     >
                       <CreditCardIcon />
                       <span className="hidden truncate sm:inline">
@@ -135,7 +138,7 @@ export function TransactionTable({
                       <span className="shrink-0 tabular-nums">
                         {formatShortDate(transaction.card_due_date)}
                       </span>
-                    </span>
+                    </Badge>
                     </Hint>
                   )}
                 </div>

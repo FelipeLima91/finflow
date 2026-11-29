@@ -24,6 +24,7 @@ import { EditTransactionDialog } from "./transactions/edit-transaction-dialog";
 import { TransactionTable } from "./transactions/transaction-table";
 import { SegmentedControl } from "@/components/ui/toggle-group";
 import { Hint } from "@/components/ui/tooltip";
+import { Badge } from "@/components/ui/badge";
 
 interface TransactionListProps {
   transacoes: Transaction[];
@@ -136,9 +137,9 @@ export function TransactionList({
             Últimas Movimentações
           </h2>
           {transacoes.length > 0 && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+            <Badge variant="muted" size="sm">
               {filteredTransactions.length}
-            </span>
+            </Badge>
           )}
         </div>
 
@@ -155,9 +156,9 @@ export function TransactionList({
                 <Repeat className="h-3.5 w-3.5 text-primary" />
                 <span>Fixas</span>
                 {pendingRecurringCount > 0 && (
-                  <span className="rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-bold text-primary-foreground">
+                  <Badge size="xs" className="font-bold">
                     {pendingRecurringCount}
-                  </span>
+                  </Badge>
                 )}
               </Button>
             </Hint>

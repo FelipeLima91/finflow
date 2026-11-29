@@ -36,6 +36,8 @@ import { TransactionTable } from "@/components/transactions/transaction-table";
 import { AuthorBadge } from "@/components/transactions/author-badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CreditCard, Profile, Transaction } from "@/types";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
 
 interface CreditCardsPanelProps {
   cards: CreditCard[];
@@ -57,11 +59,11 @@ const STATUS_LABEL: Record<InvoiceStatus, string> = {
   futura: "Futura",
 };
 
-const STATUS_CLASS: Record<InvoiceStatus, string> = {
-  paga: "bg-muted text-muted-foreground",
-  fechada: "bg-expense-muted text-expense",
-  aberta: "bg-primary/10 text-primary",
-  futura: "bg-muted text-muted-foreground",
+const STATUS_VARIANT: Record<InvoiceStatus, "muted" | "expense" | "info"> = {
+  paga: "muted",
+  fechada: "expense",
+  aberta: "info",
+  futura: "muted",
 };
 
 export function CreditCardsPanel({
@@ -227,14 +229,13 @@ export function CreditCardsPanel({
                                 <div className="mt-2 flex items-end justify-between gap-2">
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                                      <span
-                                        className={cn(
-                                          "rounded-full px-1.5 py-px font-semibold",
-                                          STATUS_CLASS[next.status],
-                                        )}
+                                      <Badge
+                                        variant={STATUS_VARIANT[next.status]}
+                                        size="xs"
+                                        className="font-semibold"
                                       >
                                         {STATUS_LABEL[next.status]}
-                                      </span>
+                                      </Badge>
                                       <span className="tabular-nums">
                                         vence {formatShortDate(next.dueDate)}
                                       </span>
@@ -318,19 +319,13 @@ function LimitBar({ used, limit }: { used: number; limit: number }) {
   const available = limit - used;
   return (
     <div className="mt-2.5 space-y-1">
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className={cn(
-            "h-full rounded-full transition-all",
-            pct >= 100
-              ? "bg-expense"
-              : pct >= 80
-                ? "bg-amber-500"
-                : "bg-primary",
-          )}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+      <Progress
+        value={pct}
+        aria-label={`Limite usado: ${Math.round(pct)}%`}
+        indicatorClassName={
+          pct >= 100 ? "bg-expense" : pct >= 80 ? "bg-amber-500" : "bg-primary"
+        }
+      />
       <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-muted-foreground">
         <span>
           Disponível{" "}
@@ -396,14 +391,13 @@ function InvoiceDialog({
               </Button>
               <div className="min-w-0 text-center">
                 <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-                  <span
-                    className={cn(
-                      "rounded-full px-1.5 py-px font-semibold",
-                      STATUS_CLASS[invoice.status],
-                    )}
+                  <Badge
+                    variant={STATUS_VARIANT[invoice.status]}
+                    size="xs"
+                    className="font-semibold"
                   >
                     {STATUS_LABEL[invoice.status]}
-                  </span>
+                  </Badge>
                   <span className="tabular-nums">
                     fecha {formatShortDate(invoice.closingDate)} · vence{" "}
                     {formatShortDate(invoice.dueDate)}

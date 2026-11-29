@@ -58,7 +58,16 @@ import {
   upsertBudget,
 } from "@/services/householdExtrasService";
 import { Button } from "@/components/ui/button";
-import { Clock, LogOut, X } from "lucide-react";
+import { Clock, LogOut, Plus, X } from "lucide-react";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer";
+import { useIsDesktop } from "@/hooks/use-media-query";
 import { toast } from "sonner";
 
 /**
@@ -82,6 +91,8 @@ export default function Home() {
   const [cards, setCards] = useState<CreditCard[]>([]);
   const [cardsOpen, setCardsOpen] = useState(false);
   const [members, setMembers] = useState<Profile[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
+  const isDesktop = useIsDesktop();
   const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const [period, setPeriod] = useState<Period>("all");
@@ -328,6 +339,30 @@ export default function Home() {
     toast.success(name ? `Cartão ${name} removido` : "Cartão removido");
   }
 
+  /** O mesmo formulário no card (desktop) ou no painel (celular). */
+  function renderForm(variant: "card" | "drawer") {
+    return (
+      <NewTransactionForm
+        variant={variant}
+        cards={cards}
+        members={members}
+        onManageCards={() => setCardsOpen(true)}
+        cardUsed={cardUsed}
+        onSave={handleSalvar}
+        onSaveMany={handleSalvarVarias}
+        onSaveRecurring={handleCreateRecurring}
+        onSaved={
+          variant === "drawer"
+            ? (label) => {
+                setFormOpen(false);
+                toast.success(label);
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
   const handleLogout = async () => {
     if (isGuest) {
       localStorage.removeItem("isGuest");
@@ -469,7 +504,7 @@ export default function Home() {
         onProfileUpdated={() => service && fetchTransacoes(service)}
       />
 
-      <main className="flex-1 px-3 py-6 sm:px-4 md:px-8 md:py-8">
+      <main className="flex-1 px-3 pt-6 pb-28 sm:px-4 md:px-8 md:pt-8 lg:pb-8">
         <div className="mx-auto max-w-6xl space-y-6">
           {isGuest && (
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-amber-300/60 dark:border-amber-700/50 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-2.5 text-sm text-amber-900 dark:text-amber-200">
@@ -537,19 +572,14 @@ export default function Home() {
 
           {/* ÁREA PRINCIPAL: FORMULÁRIO E TABELA */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* COLUNA DA ESQUERDA: NOVA TRANSAÇÃO + MAIORES GASTOS + POR PESSOA */}
-            <div className="lg:col-span-4 space-y-6">
-              <div className="surface-card rounded-2xl p-5 md:p-6">
-                <NewTransactionForm
-                  cards={cards}
-                  members={members}
-                  onManageCards={() => setCardsOpen(true)}
-                  cardUsed={cardUsed}
-                  onSave={handleSalvar}
-                  onSaveMany={handleSalvarVarias}
-                  onSaveRecurring={handleCreateRecurring}
-                />
-              </div>
+            {/* COLUNA DA ESQUERDA: NOVA TRANSAÇÃO + MAIORES GASTOS + POR PESSOA.
+                No celular vem DEPOIS da lista (order-2): o formulário vira painel. */}
+            <div className="order-2 lg:order-none lg:col-span-4 space-y-6">
+              {isDesktop && (
+                <div className="surface-card rounded-2xl p-5 md:p-6">
+                  {renderForm("card")}
+                </div>
+              )}
               <CreditCardsPanel
                 cards={cards}
                 members={members}
@@ -578,7 +608,7 @@ export default function Home() {
             </div>
 
             {/* COLUNA DA DIREITA: HISTÓRICO */}
-            <div className="lg:col-span-8 min-w-0 surface-card rounded-2xl p-5 md:p-6">
+            <div className="order-1 lg:order-none lg:col-span-8 min-w-0 surface-card rounded-2xl p-5 md:p-6">
               <TransactionList
                 transacoes={transacoesVisiveis}
                 periodLabel={periodLabel(period)}
@@ -604,6 +634,32 @@ export default function Home() {
         onDeleteTemplate={handleDeleteRecurring}
         onApplyPending={handleSalvarVarias}
       />
+
+      {/* CELULAR: botão flutuante + formulário em painel deslizante */}
+      {!isDesktop && (
+        <Drawer open={formOpen} onOpenChange={setFormOpen} repositionInputs={false}>
+          <DrawerTrigger asChild>
+            <Button
+              size="lg"
+              className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 h-12 rounded-full px-5 shadow-lg"
+            >
+              <Plus className="h-5 w-5" />
+              Lançamento
+            </Button>
+          </DrawerTrigger>
+          <DrawerContent>
+            <DrawerHeader className="pb-1">
+              <DrawerTitle>Novo lançamento</DrawerTitle>
+              <DrawerDescription className="sr-only">
+                Registre uma entrada ou despesa
+              </DrawerDescription>
+            </DrawerHeader>
+            <div className="overflow-y-auto px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+              {renderForm("drawer")}
+            </div>
+          </DrawerContent>
+        </Drawer>
+      )}
 
       <Footer />
     </div>

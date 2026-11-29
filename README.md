@@ -142,12 +142,14 @@ A página principal (`page.tsx`) não sabe qual backend está usando — ela ape
 
 ### 📝 Adicionar Transação
 
-No formulário da esquerda:
+No computador, o formulário fica na coluna da esquerda. **No celular**, toque no botão flutuante **+ Lançamento** e o formulário abre num painel que desliza de baixo (arraste para baixo para fechar). Depois de salvar, o painel fecha e aparece a confirmação.
+
+Campos:
 
 - **Tipo**: escolha entre as abas **Saída** e **Entrada** (sem dropdown).
 - **Descrição**: o que você comprou/recebeu.
 - **Valor**: formatado como moeda automaticamente enquanto digita.
-- **Data**: vem preenchida com hoje, mas dá para **lançar retroativo** (comprou sábado, registrou segunda).
+- **Data**: vem preenchida com "Hoje"; o calendário (sempre em português) deixa **lançar retroativo** (comprou sábado, registrou segunda) e bloqueia datas futuras.
 - **Categoria**: busca com autocomplete — e se não achar, dá para **criar uma nova** na hora.
 
 ### 💳 Cartão de Crédito

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Select,
   SelectContent,
@@ -60,8 +61,13 @@ import {
 
 import { CreditCard, Profile, RecurringTemplate, Transaction } from "@/types";
 import { Hint } from "@/components/ui/tooltip";
+import { Badge } from "@/components/ui/badge";
 
 interface NewTransactionFormProps {
+  /** "drawer": dentro do painel do celular (sem o cabeçalho próprio). */
+  variant?: "card" | "drawer";
+  /** Chamado depois de salvar com sucesso, com um resumo ("Saída adicionada"). */
+  onSaved?: (label: string) => void;
   /** Cartões cadastrados. Vazio = só aparece o atalho para cadastrar. */
   cards?: CreditCard[];
   /** Abre o gerenciador de cartões. */
@@ -101,6 +107,8 @@ function todayLocal(): string {
 }
 
 export function NewTransactionForm({
+  variant = "card",
+  onSaved,
   cards = [],
   onManageCards,
   cardUsed = {},
@@ -315,6 +323,13 @@ export function NewTransactionForm({
       setInvestmentAsset("");
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 2200);
+      onSaved?.(
+        installments > 1 && dbType === "expense"
+          ? `Lançado em ${installments}x`
+          : dbType === "income"
+          ? "Entrada adicionada"
+          : "Saída adicionada"
+      );
     } catch {
       // O erro já foi avisado (toast) por quem salvou; mantém os campos
       // preenchidos para a pessoa tentar de novo.
@@ -327,6 +342,7 @@ export function NewTransactionForm({
 
   return (
     <div className="h-fit min-w-0">
+      {variant === "card" && (
       <div className="mb-4 flex items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-foreground">
@@ -337,11 +353,12 @@ export function NewTransactionForm({
           </p>
         </div>
         {justSaved && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-income-muted px-2.5 py-0.5 text-[11px] font-semibold text-income animate-in fade-in">
-            <Check className="h-3 w-3" /> Salvo
-          </span>
+          <Badge variant="income" size="sm" className="font-semibold animate-in fade-in">
+            <Check /> Salvo
+          </Badge>
         )}
       </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Seletor de tipo com preenchimento semântico */}
@@ -425,13 +442,11 @@ export function NewTransactionForm({
 
           <div className="space-y-1.5">
             <Label htmlFor="data">Data</Label>
-            <Input
+            <DatePicker
               id="data"
-              type="date"
               value={date}
               max={todayLocal()}
-              onChange={(e) => setDate(e.target.value)}
-              className="tabular-nums"
+              onChange={setDate}
             />
           </div>
         </div>

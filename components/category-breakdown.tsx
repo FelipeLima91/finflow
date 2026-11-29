@@ -29,6 +29,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Hint } from "@/components/ui/tooltip";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
 
 interface CategoryBreakdownProps {
   transacoes: Transaction[];
@@ -135,9 +137,9 @@ export function CategoryBreakdown({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground whitespace-nowrap">
+            <Badge variant="muted" size="sm">
               {periodLabel}
-            </span>
+            </Badge>
             {onSaveBudget && (
               <Hint label="Definir limite mensal por categoria">
                 <Button
@@ -182,10 +184,10 @@ export function CategoryBreakdown({
                       </span>
                       <span className="truncate">{item.name}</span>
                       {isOver && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-expense-muted px-1.5 py-0.5 text-[10px] font-semibold text-expense">
-                          <AlertTriangle className="h-2.5 w-2.5" />
+                        <Badge variant="expense" size="xs" className="font-semibold">
+                          <AlertTriangle />
                           Passou
-                        </span>
+                        </Badge>
                       )}
                     </span>
                     <span className="shrink-0 tabular-nums">
@@ -208,17 +210,11 @@ export function CategoryBreakdown({
                       )}
                     </span>
                   </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className={cn(
-                        "h-full rounded-full transition-all duration-500",
-                        barColor
-                      )}
-                      style={{
-                        width: `${Math.min(100, Math.max(item.value > 0 ? 4 : 0, pct))}%`,
-                      }}
-                    />
-                  </div>
+                  <Progress
+                    value={Math.max(item.value > 0 ? 4 : 0, pct)}
+                    indicatorClassName={barColor}
+                    aria-label={`${item.name}: ${pct.toFixed(0)}%`}
+                  />
                 </li>
               );
             })}

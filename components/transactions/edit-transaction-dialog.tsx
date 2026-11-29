@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/toggle-group";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Select,
   SelectContent,
@@ -309,14 +310,10 @@ function EditTransactionForm({
 
         <div className="space-y-1.5">
           <Label htmlFor="edit-date">Data</Label>
-          <Input
+          <DatePicker
             id="edit-date"
-            type="date"
             value={editForm.date}
-            onChange={(e) =>
-              setEditForm({ ...editForm, date: e.target.value })
-            }
-            className="tabular-nums"
+            onChange={(date) => setEditForm({ ...editForm, date })}
           />
         </div>
       </div>
