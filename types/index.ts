@@ -38,6 +38,8 @@ export interface CreditCard {
   due_day: number;
   /** Limite total do cartão (opcional). */
   credit_limit?: number | null;
+  /** Dono do cartão (profiles.id). Compras nele contam como pagas por essa pessoa no acerto. */
+  owner_id?: string | null;
 }
 
 export interface CategoryBudget {

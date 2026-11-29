@@ -30,6 +30,7 @@ import {
   formatShortDate,
   invoiceClosingDate,
   invoiceDueDate,
+  personName,
 } from "@/lib/credit-card";
 import { Button } from "@/components/ui/button";
 
@@ -49,13 +50,15 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 
-import { CreditCard, RecurringTemplate, Transaction } from "@/types";
+import { CreditCard, Profile, RecurringTemplate, Transaction } from "@/types";
 
 interface NewTransactionFormProps {
   /** Cartões cadastrados. Vazio = só aparece o atalho para cadastrar. */
   cards?: CreditCard[];
   /** Abre o gerenciador de cartões. */
   onManageCards?: () => void;
+  /** Pessoas da conta (para mostrar o dono de cada cartão). */
+  members?: Profile[];
   /** Quanto do limite de cada cartão já está ocupado (id → valor). */
   cardUsed?: Record<string, number>;
   onSave: (dados: Omit<Transaction, "id">) => Promise<void>;
@@ -92,6 +95,7 @@ export function NewTransactionForm({
   cards = [],
   onManageCards,
   cardUsed = {},
+  members = [],
   onSave,
   onSaveMany,
   onSaveRecurring,
@@ -661,6 +665,10 @@ export function NewTransactionForm({
                       <div className="flex min-w-0 flex-wrap gap-1.5">
                         {cards.map((card) => {
                           const active = selectedCard?.id === card.id;
+                          const owner = members.find((m) => m.id === card.owner_id);
+                          const ownerFirstName = owner
+                            ? personName(owner).split(/\s+/)[0]
+                            : null;
                           return (
                             <button
                               key={card.id}
@@ -675,6 +683,12 @@ export function NewTransactionForm({
                               )}
                             >
                               {card.name}
+                              {ownerFirstName && (
+                                <span className={cn("font-normal", active ? "opacity-80" : "opacity-70")}>
+                                  {" "}
+                                  · {ownerFirstName}
+                                </span>
+                              )}
                             </button>
                           );
                         })}

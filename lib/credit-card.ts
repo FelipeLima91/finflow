@@ -1,4 +1,4 @@
-import { CreditCard, Transaction } from "@/types";
+import { CreditCard, Profile, Transaction } from "@/types";
 import { monthKey } from "@/lib/period";
 
 /**
@@ -131,6 +131,49 @@ export function cardOutstanding(
         (t.card_due_date as string) >= today
     )
     .reduce((acc, t) => acc + Number(t.amount), 0);
+}
+
+// --- Quem pagou ---------------------------------------------------------------
+
+export interface Payer {
+  key: string;
+  author: Profile | null;
+}
+
+/** Nome curto para exibir (display_name ou parte do email). */
+export function personName(p?: Profile | null): string {
+  return p?.display_name?.trim() || p?.email?.split("@")[0] || "Sem nome";
+}
+
+/**
+ * Monta a regra "quem pagou": compra em cartão com dono conta para o dono do
+ * cartão; o resto conta para quem lançou.
+ */
+export function makePayerResolver(
+  cards: CreditCard[],
+  members: Profile[]
+): (t: Transaction) => Payer {
+  const ownerByCard = new Map(
+    cards.filter((c) => c.owner_id).map((c) => [c.id, c.owner_id as string])
+  );
+  const memberById = new Map(members.map((m) => [m.id, m]));
+
+  return (t) => {
+    const ownerId = t.card_id ? ownerByCard.get(t.card_id) : undefined;
+    if (ownerId) {
+      return {
+        key: ownerId,
+        author:
+          memberById.get(ownerId) ??
+          (t.author?.id === ownerId ? t.author : null) ?? {
+            id: ownerId,
+            email: null,
+            display_name: null,
+          },
+      };
+    }
+    return { key: t.author?.id ?? t.user_id ?? "desconhecido", author: t.author ?? null };
+  };
 }
 
 // --- Faturas ----------------------------------------------------------------

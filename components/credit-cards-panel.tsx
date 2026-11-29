@@ -20,6 +20,7 @@ import {
   cardOutstanding,
   formatShortDate,
   invoicesForCard,
+  personName,
   todayKey,
 } from "@/lib/credit-card";
 import { Button } from "@/components/ui/button";
@@ -32,10 +33,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { TransactionTable } from "@/components/transactions/transaction-table";
-import { CreditCard, Transaction } from "@/types";
+import { AuthorBadge } from "@/components/transactions/author-badge";
+import { CreditCard, Profile, Transaction } from "@/types";
 
 interface CreditCardsPanelProps {
   cards: CreditCard[];
+  /** Pessoas da conta conjunta (para o dono de cada cartão). Vazio no modo visitante. */
+  members?: Profile[];
   /** Todas as transações (sem filtro de período): faturas atravessam meses. */
   transacoes: Transaction[];
   manageOpen: boolean;
@@ -61,6 +65,7 @@ const STATUS_CLASS: Record<InvoiceStatus, string> = {
 
 export function CreditCardsPanel({
   cards,
+  members = [],
   transacoes,
   manageOpen,
   onManageOpenChange,
@@ -69,9 +74,10 @@ export function CreditCardsPanel({
   onDelete,
 }: CreditCardsPanelProps) {
   const today = todayKey();
-  const [detail, setDetail] = useState<{ cardId: string; dueDate: string } | null>(
-    null
-  );
+  const [detail, setDetail] = useState<{
+    cardId: string;
+    dueDate: string;
+  } | null>(null);
 
   const summaries = useMemo(
     () =>
@@ -83,16 +89,42 @@ export function CreditCardsPanel({
         const used = cardOutstanding(transacoes, card.id, today);
         return { card, invoices, next, later, used };
       }),
-    [cards, transacoes, today]
+    [cards, transacoes, today],
   );
+
+  // Agrupa por dono (Felipe, Patricia...). Cartões sem dono ficam no fim.
+  const groups = useMemo(() => {
+    const memberById = new Map(members.map((m) => [m.id, m]));
+    const map = new Map<
+      string,
+      { owner: Profile | null; items: typeof summaries }
+    >();
+    for (const s of summaries) {
+      const owner = s.card.owner_id
+        ? (memberById.get(s.card.owner_id) ?? null)
+        : null;
+      const key = owner?.id ?? "__sem_dono__";
+      const group = map.get(key) ?? { owner, items: [] };
+      group.items.push(s);
+      map.set(key, group);
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.owner && !b.owner
+        ? -1
+        : !a.owner && b.owner
+          ? 1
+          : personName(a.owner).localeCompare(personName(b.owner)),
+    );
+  }, [summaries, members]);
+  const showGroups = groups.some((g) => g.owner);
 
   const totalPending = summaries.reduce(
     (acc, s) => acc + (s.next?.total ?? 0) + s.later,
-    0
+    0,
   );
 
   const detailSummary = detail
-    ? summaries.find((s) => s.card.id === detail.cardId) ?? null
+    ? (summaries.find((s) => s.card.id === detail.cardId) ?? null)
     : null;
 
   return (
@@ -127,82 +159,125 @@ export function CreditCardsPanel({
         {cards.length === 0 ? (
           <p className="text-xs leading-relaxed text-muted-foreground">
             Cadastre seu cartão com o dia da virada, o dia de pagar a fatura e o
-            limite. As compras
-            no crédito entram no relatório no dia da compra, mas só saem do saldo
-            no vencimento da fatura.
+            limite. As compras no crédito entram no relatório no dia da compra,
+            mas só saem do saldo no vencimento da fatura.
           </p>
         ) : (
           <>
-            <ul className="space-y-2.5">
-              {summaries.map(({ card, next, later, invoices, used }) => (
-                <li key={card.id}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDetail({
-                        cardId: card.id,
-                        dueDate:
-                          next?.dueDate ?? invoices[invoices.length - 1]?.dueDate ?? "",
-                      })
-                    }
-                    disabled={invoices.length === 0}
-                    className="group w-full rounded-xl border border-border/70 bg-muted/30 p-3 text-left transition-colors enabled:hover:border-primary/30 enabled:hover:bg-muted/60 enabled:cursor-pointer disabled:cursor-default"
+            <div className="space-y-4">
+              {groups.map((group) => {
+                const groupPending = group.items.reduce(
+                  (acc, s) => acc + (s.next?.total ?? 0) + s.later,
+                  0,
+                );
+                return (
+                  <div
+                    key={group.owner?.id ?? "sem-dono"}
+                    className="space-y-2"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-semibold text-foreground">
-                        {card.name}
-                      </span>
-                      <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-                        vira {card.closing_day} · paga {card.due_day}
-                      </span>
-                    </div>
-
-                    {next ? (
-                      <div className="mt-2 flex items-end justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                            <span
-                              className={cn(
-                                "rounded-full px-1.5 py-px font-semibold",
-                                STATUS_CLASS[next.status]
-                              )}
-                            >
-                              {STATUS_LABEL[next.status]}
-                            </span>
-                            <span className="tabular-nums">
-                              vence {formatShortDate(next.dueDate)}
-                            </span>
-                          </div>
-                          <div className="mt-1 text-lg font-bold tabular-nums text-foreground">
-                            {formatCurrency(next.total)}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1 text-right text-[11px] text-muted-foreground">
-                          {later > 0 && (
-                            <span className="tabular-nums">
-                              + {formatCurrency(later)} depois
-                            </span>
+                    {showGroups && (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          {group.owner && (
+                            <AuthorBadge author={group.owner} size="sm" />
                           )}
-                          <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                          <span className="truncate text-xs font-semibold text-foreground">
+                            {group.owner ? personName(group.owner) : "Sem dono"}
+                          </span>
                         </div>
+                        {groupPending > 0 && (
+                          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                            a pagar{" "}
+                            <strong className="font-semibold text-foreground">
+                              {formatCurrency(groupPending)}
+                            </strong>
+                          </span>
+                        )}
                       </div>
-                    ) : (
-                      <p className="mt-1.5 text-xs text-muted-foreground">
-                        Nenhuma fatura a pagar.
-                      </p>
                     )}
+                    <ul className="space-y-2.5">
+                      {group.items.map(
+                        ({ card, next, later, invoices, used }) => (
+                          <li key={card.id}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDetail({
+                                  cardId: card.id,
+                                  dueDate:
+                                    next?.dueDate ??
+                                    invoices[invoices.length - 1]?.dueDate ??
+                                    "",
+                                })
+                              }
+                              disabled={invoices.length === 0}
+                              className="group w-full rounded-xl border border-border/70 bg-muted/30 p-3 text-left transition-colors enabled:hover:border-primary/30 enabled:hover:bg-muted/60 enabled:cursor-pointer disabled:cursor-default"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-sm font-semibold text-foreground">
+                                  {card.name}
+                                </span>
+                                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                                  vira {card.closing_day} · paga {card.due_day}
+                                </span>
+                              </div>
 
-                    {card.credit_limit ? (
-                      <LimitBar used={used} limit={Number(card.credit_limit)} />
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
+                              {next ? (
+                                <div className="mt-2 flex items-end justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                      <span
+                                        className={cn(
+                                          "rounded-full px-1.5 py-px font-semibold",
+                                          STATUS_CLASS[next.status],
+                                        )}
+                                      >
+                                        {STATUS_LABEL[next.status]}
+                                      </span>
+                                      <span className="tabular-nums">
+                                        vence {formatShortDate(next.dueDate)}
+                                      </span>
+                                    </div>
+                                    <div className="mt-1 text-lg font-bold tabular-nums text-foreground">
+                                      {formatCurrency(next.total)}
+                                    </div>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1 text-right text-[11px] text-muted-foreground">
+                                    {later > 0 && (
+                                      <span className="tabular-nums">
+                                        + {formatCurrency(later)} depois
+                                      </span>
+                                    )}
+                                    <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                                  </div>
+                                </div>
+                              ) : (
+                                <p className="mt-1.5 text-xs text-muted-foreground">
+                                  Nenhuma fatura a pagar.
+                                </p>
+                              )}
+
+                              {card.credit_limit ? (
+                                <LimitBar
+                                  used={used}
+                                  limit={Number(card.credit_limit)}
+                                />
+                              ) : null}
+                            </button>
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
 
             {totalPending > 0 && (
               <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
-                <span className="text-muted-foreground">Total a pagar nos cartões</span>
+                <span className="text-muted-foreground">
+                  Total a pagar nos cartões
+                </span>
                 <span className="font-semibold tabular-nums text-expense">
                   {formatCurrency(totalPending)}
                 </span>
@@ -228,6 +303,7 @@ export function CreditCardsPanel({
         open={manageOpen}
         onOpenChange={onManageOpenChange}
         cards={cards}
+        members={members}
         onCreate={onCreate}
         onUpdate={onUpdate}
         onDelete={onDelete}
@@ -245,7 +321,11 @@ function LimitBar({ used, limit }: { used: number; limit: number }) {
         <div
           className={cn(
             "h-full rounded-full transition-all",
-            pct >= 100 ? "bg-expense" : pct >= 80 ? "bg-amber-500" : "bg-primary"
+            pct >= 100
+              ? "bg-expense"
+              : pct >= 80
+                ? "bg-amber-500"
+                : "bg-primary",
           )}
           style={{ width: `${pct}%` }}
         />
@@ -256,7 +336,7 @@ function LimitBar({ used, limit }: { used: number; limit: number }) {
           <strong
             className={cn(
               "font-semibold",
-              available < 0 ? "text-expense" : "text-foreground"
+              available < 0 ? "text-expense" : "text-foreground",
             )}
           >
             {formatCurrency(available)}
@@ -318,7 +398,7 @@ function InvoiceDialog({
                   <span
                     className={cn(
                       "rounded-full px-1.5 py-px font-semibold",
-                      STATUS_CLASS[invoice.status]
+                      STATUS_CLASS[invoice.status],
                     )}
                   >
                     {STATUS_LABEL[invoice.status]}
@@ -346,9 +426,9 @@ function InvoiceDialog({
 
             <p className="text-xs text-muted-foreground">
               {invoice.items.length}{" "}
-              {invoice.items.length === 1 ? "lançamento" : "lançamentos"}. Confira com
-              a fatura do banco — para corrigir algo, edite o lançamento na lista de
-              movimentações.
+              {invoice.items.length === 1 ? "lançamento" : "lançamentos"}.
+              Confira com a fatura do banco — para corrigir algo, edite o
+              lançamento na lista de movimentações.
             </p>
 
             <TransactionTable
@@ -375,6 +455,7 @@ function ManageCardsDialog({
   open,
   onOpenChange,
   cards,
+  members,
   onCreate,
   onUpdate,
   onDelete,
@@ -382,6 +463,7 @@ function ManageCardsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   cards: CreditCard[];
+  members: Profile[];
   onCreate: (card: Omit<CreditCard, "id">) => Promise<void>;
   onUpdate: (id: string, card: Omit<CreditCard, "id">) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -391,6 +473,10 @@ function ManageCardsDialog({
   const [closingDay, setClosingDay] = useState("");
   const [dueDay, setDueDay] = useState("");
   const [limit, setLimit] = useState("");
+  const [ownerId, setOwnerId] = useState<string | null>(null);
+  const memberById = new Map(members.map((m) => [m.id, m]));
+  // Com 2+ pessoas, o dono é obrigatório (é ele que entra no acerto 50/50)
+  const ownerRequired = members.length >= 2;
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -398,7 +484,11 @@ function ManageCardsDialog({
   const closing = Number(closingDay);
   const due = Number(dueDay);
   const validDay = (n: number) => Number.isInteger(n) && n >= 1 && n <= 31;
-  const isValid = name.trim().length > 0 && validDay(closing) && validDay(due);
+  const isValid =
+    name.trim().length > 0 &&
+    validDay(closing) &&
+    validDay(due) &&
+    (!ownerRequired || Boolean(ownerId));
 
   function resetForm() {
     setEditingId(null);
@@ -406,6 +496,7 @@ function ManageCardsDialog({
     setClosingDay("");
     setDueDay("");
     setLimit("");
+    setOwnerId(null);
     setError(null);
   }
 
@@ -414,7 +505,10 @@ function ManageCardsDialog({
     setName(card.name);
     setClosingDay(String(card.closing_day));
     setDueDay(String(card.due_day));
-    setLimit(card.credit_limit ? formatCurrency(Number(card.credit_limit)) : "");
+    setLimit(
+      card.credit_limit ? formatCurrency(Number(card.credit_limit)) : "",
+    );
+    setOwnerId(card.owner_id ?? null);
     setConfirmDeleteId(null);
     setError(null);
   }
@@ -430,6 +524,8 @@ function ManageCardsDialog({
       closing_day: closing,
       due_day: due,
       credit_limit: limitValue > 0 ? limitValue : null,
+      // No modo visitante não há membros: não envia o campo
+      ...(members.length > 0 && { owner_id: ownerId }),
     };
     try {
       if (editingId) await onUpdate(editingId, payload);
@@ -487,6 +583,9 @@ function ManageCardsDialog({
                     {card.name}
                   </p>
                   <p className="text-[11px] text-muted-foreground tabular-nums">
+                    {card.owner_id && memberById.get(card.owner_id)
+                      ? `${personName(memberById.get(card.owner_id))} · `
+                      : ""}
                     Vira dia {card.closing_day} · paga dia {card.due_day}
                     {card.credit_limit
                       ? ` · limite ${formatCurrency(Number(card.credit_limit))}`
@@ -545,12 +644,15 @@ function ManageCardsDialog({
 
         {confirmDeleteId && (
           <p className="text-[11px] text-muted-foreground">
-            As compras já lançadas nesse cartão continuam no histórico e saindo do
-            saldo na data da fatura.
+            As compras já lançadas nesse cartão continuam no histórico e saindo
+            do saldo na data da fatura.
           </p>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-3.5">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-3.5"
+        >
           <p className="text-xs font-semibold text-foreground">
             {editingId ? "Editar cartão" : "Novo cartão"}
           </p>
@@ -567,6 +669,38 @@ function ManageCardsDialog({
               className="h-9 bg-card text-sm"
             />
           </div>
+          {members.length > 0 && (
+            <div className="space-y-1">
+              <Label className="text-xs">De quem é o cartão?</Label>
+              <div
+                role="radiogroup"
+                aria-label="Dono do cartão"
+                className="flex flex-wrap gap-1.5"
+              >
+                {members.map((m) => {
+                  const active = ownerId === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setOwnerId(m.id)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2.5 text-xs font-medium transition-all cursor-pointer",
+                        active
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-card text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <AuthorBadge author={m} size="sm" />
+                      {personName(m)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label htmlFor="card-closing" className="text-xs">
@@ -603,7 +737,10 @@ function ManageCardsDialog({
           </div>
           <div className="space-y-1">
             <Label htmlFor="card-limit" className="text-xs">
-              Limite <span className="font-normal text-muted-foreground">(opcional)</span>
+              Limite{" "}
+              <span className="font-normal text-muted-foreground">
+                (opcional)
+              </span>
             </Label>
             <Input
               id="card-limit"
@@ -629,7 +766,12 @@ function ManageCardsDialog({
 
           <div className="flex justify-end gap-2">
             {editingId && (
-              <Button type="button" variant="outline" size="sm" onClick={resetForm}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={resetForm}
+              >
                 Cancelar
               </Button>
             )}

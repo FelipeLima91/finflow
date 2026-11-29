@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { CategoryBudget, CreditCard, RecurringTemplate } from "@/types";
+import { CategoryBudget, CreditCard, Profile, RecurringTemplate } from "@/types";
 
 const LOCAL_BUDGETS_KEY = "finflow_budgets";
 const LOCAL_RECURRING_KEY = "finflow_recurring";
@@ -215,7 +215,7 @@ export async function getCreditCards(isGuest: boolean): Promise<{
 
   const { data, error } = await supabase
     .from("credit_cards")
-    .select("id, name, closing_day, due_day, credit_limit")
+    .select("id, name, closing_day, due_day, credit_limit, owner_id")
     .order("name");
 
   if (isMissingTableError(error)) {
@@ -281,4 +281,20 @@ export async function deleteCreditCard(isGuest: boolean, id: string): Promise<vo
 
   const { error } = await supabase.from("credit_cards").delete().eq("id", id);
   if (error) throw new Error(error.message);
+}
+
+// --- MEMBROS DA CONTA CONJUNTA -----------------------------------------------
+
+/** Pessoas da household (a RLS de profiles já limita aos membros). Vazio no modo visitante. */
+export async function getHouseholdMembers(isGuest: boolean): Promise<Profile[]> {
+  if (isGuest) return [];
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, email, display_name")
+    .order("display_name");
+  if (error) {
+    console.error("[finflow] Falha ao buscar membros:", error.message, error);
+    return [];
+  }
+  return (data as Profile[]) || [];
 }

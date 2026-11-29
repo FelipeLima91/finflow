@@ -42,6 +42,30 @@ create policy "cards_household_delete" on public.credit_cards for delete
 alter table public.credit_cards
   add column if not exists credit_limit numeric(12,2) check (credit_limit is null or credit_limit > 0);
 
+-- Dono do cartão (Felipe, Patricia...). No acerto 50/50, a compra no cartão
+-- conta como paga pelo dono, não por quem lançou.
+alter table public.credit_cards
+  add column if not exists owner_id uuid references public.profiles (id) on delete set null;
+
+-- O dono precisa ser membro da mesma household do cartão
+create or replace function public.check_card_owner_household()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.owner_id is not null and not exists (
+    select 1 from public.household_members m
+    where m.user_id = new.owner_id and m.household_id = new.household_id
+  ) then
+    raise exception 'O dono do cartão precisa ser membro desta conta';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_check_card_owner on public.credit_cards;
+create trigger trg_check_card_owner
+  before insert or update of owner_id on public.credit_cards
+  for each row execute function public.check_card_owner_household();
+
 -- Impede mover o cartão para outra household via update
 create or replace function public.lock_card_household()
 returns trigger language plpgsql as $$

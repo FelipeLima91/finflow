@@ -12,6 +12,8 @@ import { CreditCardsPanel } from "@/components/credit-cards-panel";
 import {
   cardOutstanding,
   cashMonthKey,
+  makePayerResolver,
+  personName,
   filterByCashPeriod,
   isCardTransaction,
 } from "@/lib/credit-card";
@@ -27,7 +29,13 @@ import {
 } from "@/lib/period";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/lib/supabase";
-import { CategoryBudget, CreditCard, RecurringTemplate, Transaction } from "@/types";
+import {
+  CategoryBudget,
+  CreditCard,
+  Profile,
+  RecurringTemplate,
+  Transaction,
+} from "@/types";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -44,6 +52,7 @@ import {
   deleteRecurringTemplate,
   getBudgets,
   getCreditCards,
+  getHouseholdMembers,
   getRecurringTemplates,
   updateCreditCard,
   upsertBudget,
@@ -62,7 +71,6 @@ function withCashDates(list: Transaction[]): Transaction[] {
   return extras.length ? [...list, ...extras] : list;
 }
 
-const memberKey = (t: Transaction) => t.author?.id ?? t.user_id ?? "desconhecido";
 
 export default function Home() {
   const router = useRouter();
@@ -72,11 +80,18 @@ export default function Home() {
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [cards, setCards] = useState<CreditCard[]>([]);
   const [cardsOpen, setCardsOpen] = useState(false);
+  const [members, setMembers] = useState<Profile[]>([]);
   const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const [period, setPeriod] = useState<Period>("all");
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const hasInitializedPeriod = useRef(false);
+
+  // "Quem pagou": compra em cartão com dono conta para o dono; o resto, para
+  // quem lançou. Usado no "Por pessoa", no acerto 50/50 e no filtro por pessoa.
+  const payerOf = useMemo(() => makePayerResolver(cards, members), [cards, members]);
+  const memberKey = useCallback((t: Transaction) => payerOf(t).key, [payerOf]);
+  const hasCardOwners = cards.some((c) => c.owner_id);
 
   // Meses disponíveis, derivados das transações existentes
   const mesesDisponiveis = useMemo(
@@ -93,22 +108,14 @@ export default function Home() {
   // Filtro opcional por membro (clicando no card Por pessoa)
   const transacoesVisiveis = useMemo(() => {
     if (!selectedMemberId) return transacoesDoPeriodo;
-    return transacoesDoPeriodo.filter(
-      (t) => (t.author?.id ?? t.user_id ?? "desconhecido") === selectedMemberId
-    );
-  }, [transacoesDoPeriodo, selectedMemberId]);
+    return transacoesDoPeriodo.filter((t) => memberKey(t) === selectedMemberId);
+  }, [transacoesDoPeriodo, selectedMemberId, memberKey]);
 
   const selectedMemberName = useMemo(() => {
     if (!selectedMemberId) return null;
-    const match = transacoesDoPeriodo.find(
-      (t) => (t.author?.id ?? t.user_id ?? "desconhecido") === selectedMemberId
-    );
-    return (
-      match?.author?.display_name ||
-      match?.author?.email?.split("@")[0] ||
-      "Membro"
-    );
-  }, [transacoesDoPeriodo, selectedMemberId]);
+    const match = transacoesDoPeriodo.find((t) => memberKey(t) === selectedMemberId);
+    return match ? personName(payerOf(match).author) : "Membro";
+  }, [transacoesDoPeriodo, selectedMemberId, memberKey, payerOf]);
 
   const periodoAnterior = useMemo(() => previousPeriod(period), [period]);
 
@@ -118,13 +125,13 @@ export default function Home() {
     const base = filterByCashPeriod(transacoes, period);
     if (!selectedMemberId) return base;
     return base.filter((t) => memberKey(t) === selectedMemberId);
-  }, [transacoes, period, selectedMemberId]);
+  }, [transacoes, period, selectedMemberId, memberKey]);
 
   const transacoesCaixaAnteriores = useMemo(() => {
     const base = periodoAnterior ? filterByCashPeriod(transacoes, periodoAnterior) : [];
     if (!selectedMemberId) return base;
     return base.filter((t) => memberKey(t) === selectedMemberId);
-  }, [transacoes, periodoAnterior, selectedMemberId]);
+  }, [transacoes, periodoAnterior, selectedMemberId, memberKey]);
 
   // Limite ocupado por cartão (faturas que ainda não venceram)
   const cardUsed = useMemo(
@@ -154,7 +161,7 @@ export default function Home() {
             )
             .reduce((acc, t) => acc + Number(t.amount), 0);
     return { paid, pending };
-  }, [transacoes, transacoesCaixa, period, selectedMemberId]);
+  }, [transacoes, transacoesCaixa, period, selectedMemberId, memberKey]);
 
   // Quantidade de contas fixas pendentes no mês ativo/atual
   const pendingRecurringCount = useMemo(() => {
@@ -187,14 +194,16 @@ export default function Home() {
   }, []);
 
   const fetchExtras = useCallback(async (guest: boolean) => {
-    const [bRes, rRes, cRes] = await Promise.all([
+    const [bRes, rRes, cRes, mRes] = await Promise.all([
       getBudgets(guest),
       getRecurringTemplates(guest),
       getCreditCards(guest),
+      getHouseholdMembers(guest),
     ]);
     setBudgets(bRes.items);
     setRecurringTemplates(rRes.items);
     setCards(cRes.items);
+    setMembers(mRes);
   }, []);
 
   async function handleSalvar(dadosDoFormulario: Omit<Transaction, "id">) {
@@ -492,6 +501,7 @@ export default function Home() {
               <div className="surface-card rounded-2xl p-5 md:p-6">
                 <NewTransactionForm
                   cards={cards}
+                  members={members}
                   onManageCards={() => setCardsOpen(true)}
                   cardUsed={cardUsed}
                   onSave={handleSalvar}
@@ -501,6 +511,7 @@ export default function Home() {
               </div>
               <CreditCardsPanel
                 cards={cards}
+                members={members}
                 transacoes={transacoes}
                 manageOpen={cardsOpen}
                 onManageOpenChange={setCardsOpen}
@@ -520,6 +531,8 @@ export default function Home() {
                 periodLabel={periodLabel(period)}
                 selectedMemberId={selectedMemberId}
                 onSelectMember={setSelectedMemberId}
+                resolvePayer={payerOf}
+                hasCardOwners={hasCardOwners}
               />
             </div>
 
