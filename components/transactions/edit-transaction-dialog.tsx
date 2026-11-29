@@ -30,7 +30,8 @@ import {
   isInvestmentCategory,
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import { Transaction } from "@/types";
+import { formatShortDate, invoiceDueDate } from "@/lib/credit-card";
+import { CreditCard, Transaction } from "@/types";
 import {
   ArrowDownCircle,
   ArrowUpCircle,
@@ -49,7 +50,11 @@ interface EditTransactionDialogProps {
   onOpenChange: (open: boolean) => void;
   onSave: (id: string, data: Partial<Transaction>) => Promise<void>;
   onDelete: (id: string) => void;
+  cards?: CreditCard[];
 }
+
+/** Valor do seletor para compras cujo cartão foi removido (mantém a fatura original). */
+const KEEP_ORPHAN = "__keep__";
 
 function formatAmountToCurrency(value: number) {
   return new Intl.NumberFormat("pt-BR", {
@@ -64,6 +69,7 @@ export function EditTransactionDialog({
   onOpenChange,
   onSave,
   onDelete,
+  cards = [],
 }: EditTransactionDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -82,6 +88,7 @@ export function EditTransactionDialog({
             onClose={() => onOpenChange(false)}
             onSave={onSave}
             onDelete={onDelete}
+            cards={cards}
           />
         )}
       </DialogContent>
@@ -94,11 +101,13 @@ function EditTransactionForm({
   onClose,
   onSave,
   onDelete,
+  cards,
 }: {
   transaction: Transaction;
   onClose: () => void;
   onSave: (id: string, data: Partial<Transaction>) => Promise<void>;
   onDelete: (id: string) => void;
+  cards: CreditCard[];
 }) {
   const initialInvType = extractInvestmentType(transaction.category);
   const initialIsInv = isInvestmentCategory(transaction.category);
@@ -123,6 +132,18 @@ function EditTransactionForm({
   const [customInvestmentType, setCustomInvestmentType] = useState(
     initialIsInv && initialInvType && !initialIsPreset ? initialInvType : ""
   );
+  const originalCardExists = cards.some((c) => c.id === transaction.card_id);
+  const isOrphanCardPurchase = Boolean(transaction.card_due_date) && !originalCardExists;
+  // "" = conta; id do cartão; ou KEEP_ORPHAN quando o cartão foi removido
+  const [payment, setPayment] = useState<string>(
+    originalCardExists
+      ? (transaction.card_id as string)
+      : isOrphanCardPurchase
+      ? KEEP_ORPHAN
+      : ""
+  );
+  const showPayment =
+    editForm.type === "expense" && (cards.length > 0 || isOrphanCardPurchase);
   const [catOpen, setCatOpen] = useState(false);
   const [catSearch, setCatSearch] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -157,6 +178,29 @@ function EditTransactionForm({
       ? formatInvestmentCategory(resolvedInvestmentType)
       : editForm.category;
 
+    // Recalcula a fatura só se mudou o cartão ou a data da compra — assim
+    // parcelas (que já têm a fatura certa) não são deslocadas sem motivo.
+    const cardFields: Partial<Transaction> = {};
+    const effectivePayment = editForm.type === "expense" ? payment : "";
+    const originalDate = transaction.date.split("T")[0];
+    if (effectivePayment === "") {
+      if (transaction.card_id || transaction.card_due_date) {
+        cardFields.card_id = null;
+        cardFields.card_due_date = null;
+      }
+    } else if (effectivePayment !== KEEP_ORPHAN) {
+      const card = cards.find((c) => c.id === effectivePayment);
+      if (
+        card &&
+        (card.id !== transaction.card_id ||
+          editForm.date !== originalDate ||
+          !transaction.card_due_date)
+      ) {
+        cardFields.card_id = card.id;
+        cardFields.card_due_date = invoiceDueDate(editForm.date, card);
+      }
+    }
+
     setIsSaving(true);
     try {
       await onSave(transaction.id, {
@@ -165,6 +209,7 @@ function EditTransactionForm({
         category: finalCategory,
         date: editForm.date,
         type: editForm.type,
+        ...cardFields,
       });
       onClose();
     } catch (error) {
@@ -371,6 +416,49 @@ function EditTransactionForm({
           </PopoverContent>
         </Popover>
       </div>
+
+      {showPayment && (
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-payment">Pagamento</Label>
+          <select
+            id="edit-payment"
+            value={payment}
+            onChange={(e) => setPayment(e.target.value)}
+            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 cursor-pointer"
+          >
+            <option value="">Conta / Pix (sai na hora)</option>
+            {cards.map((c) => (
+              <option key={c.id} value={c.id}>
+                Cartão {c.name}
+              </option>
+            ))}
+            {isOrphanCardPurchase && transaction.card_due_date && (
+              <option value={KEEP_ORPHAN}>
+                Cartão removido (fatura {formatShortDate(transaction.card_due_date)})
+              </option>
+            )}
+          </select>
+          {payment && payment !== KEEP_ORPHAN && (() => {
+            const card = cards.find((c) => c.id === payment);
+            if (!card) return null;
+            const unchanged =
+              card.id === transaction.card_id &&
+              editForm.date === transaction.date.split("T")[0] &&
+              transaction.card_due_date;
+            const due = unchanged
+              ? (transaction.card_due_date as string)
+              : invoiceDueDate(editForm.date, card);
+            return (
+              <p className="text-[11px] text-muted-foreground">
+                Sai da conta em{" "}
+                <strong className="tabular-nums text-foreground">
+                  {formatShortDate(due)}
+                </strong>
+              </p>
+            );
+          })()}
+        </div>
+      )}
 
       {isInvestment && (
         <div className="space-y-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3">

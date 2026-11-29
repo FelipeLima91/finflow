@@ -1,8 +1,9 @@
 import { supabase } from "@/lib/supabase";
-import { CategoryBudget, RecurringTemplate } from "@/types";
+import { CategoryBudget, CreditCard, RecurringTemplate } from "@/types";
 
 const LOCAL_BUDGETS_KEY = "finflow_budgets";
 const LOCAL_RECURRING_KEY = "finflow_recurring";
+export const LOCAL_CARDS_KEY = "finflow_credit_cards";
 
 function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false;
@@ -199,5 +200,85 @@ export async function deleteRecurringTemplate(
     await deleteRecurringTemplate(true, id);
     return;
   }
+  if (error) throw new Error(error.message);
+}
+
+// --- CARTÕES DE CRÉDITO ------------------------------------------------------
+
+export async function getCreditCards(isGuest: boolean): Promise<{
+  items: CreditCard[];
+  usingLocalFallback: boolean;
+}> {
+  if (isGuest) {
+    return { items: readLocal<CreditCard>(LOCAL_CARDS_KEY), usingLocalFallback: false };
+  }
+
+  const { data, error } = await supabase
+    .from("credit_cards")
+    .select("id, name, closing_day, due_day")
+    .order("name");
+
+  if (isMissingTableError(error)) {
+    return { items: readLocal<CreditCard>(LOCAL_CARDS_KEY), usingLocalFallback: true };
+  }
+
+  if (error) {
+    console.error("[finflow] Falha ao buscar cartões:", error.message, error);
+    return { items: [], usingLocalFallback: false };
+  }
+
+  return { items: (data as CreditCard[]) || [], usingLocalFallback: false };
+}
+
+export async function createCreditCard(
+  isGuest: boolean,
+  card: Omit<CreditCard, "id">
+): Promise<void> {
+  if (isGuest) {
+    const current = readLocal<CreditCard>(LOCAL_CARDS_KEY);
+    writeLocal(LOCAL_CARDS_KEY, [...current, { ...card, id: crypto.randomUUID() }]);
+    return;
+  }
+
+  const { error } = await supabase.from("credit_cards").insert(card);
+  if (isMissingTableError(error)) {
+    // Sem a migration 005 o cartão até seria salvo localmente, mas a compra
+    // não conseguiria gravar card_id/card_due_date no banco. Melhor avisar.
+    throw new Error(
+      "Rode a migration 005_cartoes_credito.sql no Supabase para usar cartões."
+    );
+  }
+  if (error) throw new Error(error.message);
+}
+
+export async function updateCreditCard(
+  isGuest: boolean,
+  id: string,
+  card: Omit<CreditCard, "id">
+): Promise<void> {
+  if (isGuest) {
+    const current = readLocal<CreditCard>(LOCAL_CARDS_KEY);
+    writeLocal(
+      LOCAL_CARDS_KEY,
+      current.map((c) => (c.id === id ? { ...c, ...card } : c))
+    );
+    return;
+  }
+
+  const { error } = await supabase.from("credit_cards").update(card).eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteCreditCard(isGuest: boolean, id: string): Promise<void> {
+  if (isGuest) {
+    const current = readLocal<CreditCard>(LOCAL_CARDS_KEY);
+    writeLocal(
+      LOCAL_CARDS_KEY,
+      current.filter((c) => c.id !== id)
+    );
+    return;
+  }
+
+  const { error } = await supabase.from("credit_cards").delete().eq("id", id);
   if (error) throw new Error(error.message);
 }

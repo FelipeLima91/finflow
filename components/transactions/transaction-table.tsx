@@ -6,8 +6,9 @@ import {
 } from "@/components/ui/popover";
 import { getCategoryIcon } from "@/lib/constants";
 import { cn, parseLocalDate } from "@/lib/utils";
-import { Transaction } from "@/types";
-import { Pencil, Receipt } from "lucide-react";
+import { formatShortDate } from "@/lib/credit-card";
+import { CreditCard, Transaction } from "@/types";
+import { CreditCard as CreditCardIcon, Pencil, Receipt } from "lucide-react";
 import { AuthorBadge } from "./author-badge";
 
 interface TransactionTableProps {
@@ -15,6 +16,10 @@ interface TransactionTableProps {
   isEditing: boolean;
   onEdit: (transaction: Transaction) => void;
   emptyMessage?: string;
+  /** Para mostrar o nome do cartão nas compras no crédito. */
+  cards?: CreditCard[];
+  /** Esconde o botão de editar (ex: detalhe da fatura). */
+  readOnly?: boolean;
 }
 
 export function TransactionTable({
@@ -22,7 +27,11 @@ export function TransactionTable({
   isEditing,
   onEdit,
   emptyMessage = "Nenhuma transação registrada neste período.",
+  cards = [],
+  readOnly = false,
 }: TransactionTableProps) {
+  const cardNames = new Map(cards.map((c) => [c.id, c.name]));
+
   if (transactions.length === 0) {
     return (
       <div className="flex h-36 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border text-muted-foreground">
@@ -105,6 +114,25 @@ export function TransactionTable({
                   <span className="hidden shrink-0 tabular-nums sm:inline">
                     {fullDate}
                   </span>
+                  {transaction.card_due_date && (
+                    <span
+                      title={`Cartão ${
+                        (transaction.card_id && cardNames.get(transaction.card_id)) ||
+                        "removido"
+                      } · sai da conta em ${formatShortDate(transaction.card_due_date)}`}
+                      className="inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-primary/10 px-1.5 py-px font-medium text-primary [&_svg]:h-3 [&_svg]:w-3 [&_svg]:shrink-0"
+                    >
+                      <CreditCardIcon />
+                      <span className="hidden truncate sm:inline">
+                        {(transaction.card_id && cardNames.get(transaction.card_id)) ||
+                          "Cartão"}{" "}
+                        ·
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatShortDate(transaction.card_due_date)}
+                      </span>
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -124,6 +152,7 @@ export function TransactionTable({
                 <AuthorBadge author={transaction.author} size="sm" />
               )}
 
+              {!readOnly && (
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -139,6 +168,7 @@ export function TransactionTable({
               >
                 <Pencil className="h-3.5 w-3.5" />
               </Button>
+              )}
             </div>
           </li>
         );

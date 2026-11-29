@@ -6,11 +6,13 @@ import {
   ArrowUpCircle,
   Check,
   ChevronsUpDown,
+  CreditCard as CreditCardIcon,
   Layers,
   Loader2,
   Plus,
   Repeat,
   TrendingUp,
+  Wallet,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -23,6 +25,11 @@ import {
   isInvestmentCategory,
 } from "@/lib/constants";
 import { addMonthsClamped, formatCurrency } from "@/lib/period";
+import {
+  formatShortDate,
+  invoiceClosingDate,
+  invoiceDueDate,
+} from "@/lib/credit-card";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -41,9 +48,13 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 
-import { RecurringTemplate, Transaction } from "@/types";
+import { CreditCard, RecurringTemplate, Transaction } from "@/types";
 
 interface NewTransactionFormProps {
+  /** Cartões cadastrados. Vazio = só aparece o atalho para cadastrar. */
+  cards?: CreditCard[];
+  /** Abre o gerenciador de cartões. */
+  onManageCards?: () => void;
   onSave: (dados: Omit<Transaction, "id">) => Promise<void>;
   onSaveMany?: (dados: Omit<Transaction, "id">[]) => Promise<void>;
   onSaveRecurring?: (
@@ -75,6 +86,8 @@ function todayLocal(): string {
 }
 
 export function NewTransactionForm({
+  cards = [],
+  onManageCards,
   onSave,
   onSaveMany,
   onSaveRecurring,
@@ -88,6 +101,9 @@ export function NewTransactionForm({
   const [date, setDate] = React.useState(todayLocal());
   const [installments, setInstallments] = React.useState(1);
   const [isRecurring, setIsRecurring] = React.useState(false);
+  // Forma de pagamento da saída: null = conta (débito/Pix/dinheiro), ou id do cartão.
+  // Fica selecionado entre lançamentos — facilita registrar várias compras da fatura.
+  const [cardId, setCardId] = React.useState<string | null>(null);
 
   // Campos específicos quando a categoria é Investimento
   const [investmentType, setInvestmentType] = React.useState<string>("CDB");
@@ -104,6 +120,9 @@ export function NewTransactionForm({
     type === "entrada" ? QUICK_INCOME_CATEGORIES : QUICK_EXPENSE_CATEGORIES;
 
   const isInvestment = isInvestmentCategory(category);
+  // Cartão só vale para saída e se ainda existir (pode ter sido removido)
+  const selectedCard =
+    type === "saida" ? cards.find((c) => c.id === cardId) ?? null : null;
   const resolvedInvestmentType =
     investmentType === "Outro"
       ? customInvestmentType.trim()
@@ -145,6 +164,15 @@ export function NewTransactionForm({
     installments > 1 && numericAmount > 0
       ? Math.round((numericAmount / installments) * 100) / 100
       : numericAmount;
+
+  // Prévia de quando a compra sai da conta
+  const invoicePreview = selectedCard
+    ? {
+        firstDue: invoiceDueDate(date, selectedCard, 0),
+        lastDue: invoiceDueDate(date, selectedCard, installments - 1),
+        closing: invoiceClosingDate(invoiceDueDate(date, selectedCard, 0), selectedCard),
+      }
+    : null;
 
   const hasValidDescription = isInvestment
     ? Boolean(
@@ -214,6 +242,11 @@ export function NewTransactionForm({
             category: finalCategory,
             type: dbType,
             date: addMonthsClamped(localDate, i),
+            // Parcela i cai i faturas depois da primeira
+            ...(selectedCard && {
+              card_id: selectedCard.id,
+              card_due_date: invoiceDueDate(date, selectedCard, i),
+            }),
           })
         );
         await onSaveMany(items);
@@ -224,9 +257,13 @@ export function NewTransactionForm({
           category: finalCategory,
           type: dbType,
           date: localDate,
+          ...(selectedCard && {
+            card_id: selectedCard.id,
+            card_due_date: invoiceDueDate(date, selectedCard, 0),
+          }),
         });
 
-        if (isRecurring && onSaveRecurring) {
+        if (isRecurring && !selectedCard && onSaveRecurring) {
           const day = Number(date.split("-")[2]) || 5;
           await onSaveRecurring({
             description: finalDescription,
@@ -559,6 +596,77 @@ export function NewTransactionForm({
           </div>
         )}
 
+        {/* Forma de pagamento (só saída): conta ou cartão de crédito */}
+        {type === "saida" && (cards.length > 0 || onManageCards) && (
+          <div className="space-y-2">
+            <Label>Pagamento</Label>
+            <div
+              role="radiogroup"
+              aria-label="Forma de pagamento"
+              className="flex flex-wrap gap-1.5"
+            >
+              <PaymentChip
+                active={!selectedCard}
+                onClick={() => setCardId(null)}
+                icon={<Wallet />}
+                label="Conta / Pix"
+              />
+              {cards.map((card) => (
+                <PaymentChip
+                  key={card.id}
+                  active={selectedCard?.id === card.id}
+                  onClick={() => {
+                    setCardId(card.id);
+                    setIsRecurring(false);
+                  }}
+                  icon={<CreditCardIcon />}
+                  label={card.name}
+                />
+              ))}
+              {onManageCards && (
+                <button
+                  type="button"
+                  onClick={onManageCards}
+                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary cursor-pointer [&_svg]:h-3 [&_svg]:w-3"
+                >
+                  <Plus />
+                  {cards.length === 0 ? "Cadastrar cartão" : "Cartões"}
+                </button>
+              )}
+            </div>
+
+            {invoicePreview && (
+              <p className="rounded-lg bg-primary/5 px-2.5 py-1.5 text-[11px] leading-snug text-primary animate-in fade-in">
+                {installments > 1 ? (
+                  <>
+                    Sai da conta em {installments} faturas: de{" "}
+                    <strong className="tabular-nums">
+                      {formatShortDate(invoicePreview.firstDue)}
+                    </strong>{" "}
+                    a{" "}
+                    <strong className="tabular-nums">
+                      {formatShortDate(invoicePreview.lastDue)}
+                    </strong>
+                    .
+                  </>
+                ) : (
+                  <>
+                    Cai na fatura que fecha em{" "}
+                    <strong className="tabular-nums">
+                      {formatShortDate(invoicePreview.closing)}
+                    </strong>{" "}
+                    e sai da conta em{" "}
+                    <strong className="tabular-nums">
+                      {formatShortDate(invoicePreview.firstDue)}
+                    </strong>
+                    .
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Opções extras: Parcelamento (saída) e Fixa mensal */}
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           {type === "saida" && onSaveMany && (
@@ -585,7 +693,7 @@ export function NewTransactionForm({
             </label>
           )}
 
-          {installments === 1 && onSaveRecurring && (
+          {installments === 1 && !selectedCard && onSaveRecurring && (
             <button
               type="button"
               onClick={() => setIsRecurring((prev) => !prev)}
@@ -633,5 +741,35 @@ export function NewTransactionForm({
         </Button>
       </form>
     </div>
+  );
+}
+
+function PaymentChip({
+  active,
+  onClick,
+  icon,
+  label,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      onClick={onClick}
+      className={cn(
+        "inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer [&_svg]:h-3 [&_svg]:w-3 [&_svg]:shrink-0",
+        active
+          ? "border-primary bg-primary/10 text-primary"
+          : "border-border bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
+      )}
+    >
+      {icon}
+      <span className="truncate">{label}</span>
+    </button>
   );
 }

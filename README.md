@@ -80,6 +80,7 @@ Os scripts SQL ficam em [`supabase/`](supabase/) e devem ser colados no **SQL Ed
 | [`migrations/002_adicionar_membro.sql`](supabase/migrations/002_adicionar_membro.sql) | Adiciona uma pessoa à conta conjunta | Toda vez que entrar alguém novo |
 | [`migrations/003_orcamentos_e_recorrencias.sql`](supabase/migrations/003_orcamentos_e_recorrencias.sql) | Cria `category_budgets`, `recurring_transactions` e habilita Realtime | Uma vez, para limites, fixas e tempo real |
 | [`migrations/004_seguranca_hardening.sql`](supabase/migrations/004_seguranca_hardening.sql) | Trava `user_id`/`household_id` em updates, valida valores positivos e limites de tamanho | Uma vez, para reforço de segurança |
+| [`migrations/005_cartoes_credito.sql`](supabase/migrations/005_cartoes_credito.sql) | Cria `credit_cards` e adiciona `card_id`/`card_due_date` em `transactions` | Uma vez, para usar cartões de crédito |
 
 Os scripts são **idempotentes e aditivos** — podem rodar mais de uma vez sem apagar dados.
 
@@ -148,6 +149,17 @@ No formulário da esquerda:
 - **Valor**: formatado como moeda automaticamente enquanto digita.
 - **Data**: vem preenchida com hoje, mas dá para **lançar retroativo** (comprou sábado, registrou segunda).
 - **Categoria**: busca com autocomplete — e se não achar, dá para **criar uma nova** na hora.
+
+### 💳 Cartão de Crédito
+
+Compra no cartão tem **duas datas**: o dia da compra e o vencimento da fatura em que ela cai.
+
+- **Cadastro**: no formulário, em **Pagamento → Cadastrar cartão** (ou no painel **Cartões**), informe nome, **dia do fechamento** e **dia do vencimento**.
+- **Lançamento**: escolha o cartão em **Pagamento**. O app calcula a fatura sozinho e mostra quando o valor sai da conta. Compras feitas **no dia do fechamento ou depois** vão para a fatura seguinte. Compras parceladas caem uma parcela por fatura.
+- **Saldo (cards do topo)**: segue a conta bancária. A compra no cartão só sai do saldo **no vencimento da fatura**. O card de saldo também mostra quanto já foi gasto no cartão e só sai nas próximas faturas, e o **saldo livre** descontando esse valor.
+- **Lista, Maiores gastos, Limites e Por pessoa**: seguem a **data da compra**, então o gasto aparece no mês em que você comprou.
+- **Painel Cartões**: fatura atual de cada cartão (aberta/fechada), valor das próximas e total a pagar. Clique no cartão para conferir a fatura item a item com o banco.
+- **Não lance o pagamento da fatura** como saída: as compras já estão lançadas, e ele contaria tudo duas vezes.
 
 ### 📅 Filtro de Período
 

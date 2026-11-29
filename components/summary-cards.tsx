@@ -8,6 +8,7 @@ import {
   TrendingDown,
   ArrowRight,
   Sparkles,
+  CreditCard as CreditCardIcon,
 } from "lucide-react";
 
 import { cn, parseLocalDate } from "@/lib/utils";
@@ -48,6 +49,12 @@ interface SummaryCardsProps {
   periodLabel: string;
   /** Rótulo do período anterior, ou null quando não há comparação. */
   previousLabel: string | null;
+  /**
+   * Cartão de crédito no período (opcional):
+   * - paid: faturas que vencem no período (já estão nas Saídas e no Saldo)
+   * - pending: compras feitas até o fim do período que só saem em faturas seguintes
+   */
+  cardSummary?: { paid: number; pending: number };
 }
 
 const CHART_COLORS = [
@@ -137,6 +144,7 @@ export function SummaryCards({
   previousTransacoes,
   periodLabel,
   previousLabel,
+  cardSummary,
 }: SummaryCardsProps) {
   const [entradaOpen, setEntradaOpen] = useState(false);
   const [saidaOpen, setSaidaOpen] = useState(false);
@@ -221,6 +229,32 @@ export function SummaryCards({
               </span>
             )}
           </div>
+
+          {cardSummary && (cardSummary.paid > 0 || cardSummary.pending > 0) && (
+            <div className="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-blue-100/80 tabular-nums">
+              <span className="inline-flex items-center gap-1.5">
+                <CreditCardIcon className="h-3.5 w-3.5 text-blue-200/80" />
+                Faturas no período {formatCurrency(cardSummary.paid)}
+              </span>
+              {cardSummary.pending > 0 && (
+                <span title="Compras no cartão já feitas que só saem da conta nas próximas faturas">
+                  A pagar depois{" "}
+                  <strong className="font-semibold text-amber-200">
+                    {formatCurrency(cardSummary.pending)}
+                  </strong>{" "}
+                  · Livre{" "}
+                  <strong
+                    className={cn(
+                      "font-semibold",
+                      saldoAtual - cardSummary.pending < 0 ? "text-rose-300" : "text-white"
+                    )}
+                  >
+                    {formatCurrency(saldoAtual - cardSummary.pending)}
+                  </strong>
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Barra visual Entradas vs Saídas */}
           <div className="relative mt-5 space-y-2">
@@ -383,6 +417,44 @@ export function SummaryCards({
                 </p>
               )}
             </div>
+
+            {cardSummary && (cardSummary.paid > 0 || cardSummary.pending > 0) && (
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-4 text-xs leading-relaxed text-muted-foreground space-y-1.5">
+                <p className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <CreditCardIcon className="h-3.5 w-3.5 text-primary" />
+                  Como o cartão entra no saldo
+                </p>
+                <p>
+                  Compras no crédito só saem do saldo no vencimento da fatura. As
+                  faturas que vencem neste período somam{" "}
+                  <strong className="text-foreground tabular-nums">
+                    {formatCurrency(cardSummary.paid)}
+                  </strong>{" "}
+                  (já incluídas nas saídas).
+                </p>
+                {cardSummary.pending > 0 && (
+                  <p>
+                    Outros{" "}
+                    <strong className="text-foreground tabular-nums">
+                      {formatCurrency(cardSummary.pending)}
+                    </strong>{" "}
+                    já foram gastos no cartão e saem nas próximas faturas. Descontando
+                    isso, sobram{" "}
+                    <strong
+                      className={cn(
+                        "tabular-nums",
+                        saldoAtual - cardSummary.pending < 0
+                          ? "text-expense"
+                          : "text-income"
+                      )}
+                    >
+                      {formatCurrency(saldoAtual - cardSummary.pending)}
+                    </strong>
+                    .
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-income/20 bg-income-muted/40 p-4 text-center">

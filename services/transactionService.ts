@@ -10,6 +10,13 @@ export interface TransactionService {
 }
 
 const LOCAL_STORAGE_KEY = "finflow_guest_transactions";
+
+/** Erro do PostgREST quando o banco ainda não tem as colunas de cartão. */
+function cardMigrationMessage(message: string): string {
+  return /card_id|card_due_date/.test(message)
+    ? "O banco ainda não tem suporte a cartões. Rode a migration 005_cartoes_credito.sql no Supabase."
+    : message;
+}
 const GUEST_SESSION_KEY = "finflow_guest_session_start";
 
 export const LocalTransactionService: TransactionService = {
@@ -113,7 +120,7 @@ export const SupabaseTransactionService: TransactionService = {
 
     if (error) {
       console.error("[finflow] Falha ao criar transação:", error.message, error);
-      throw new Error(error.message);
+      throw new Error(cardMigrationMessage(error.message));
     }
   },
 
@@ -128,7 +135,7 @@ export const SupabaseTransactionService: TransactionService = {
     const { error } = await supabase.from("transactions").update(fields).eq("id", id);
     if (error) {
       console.error("[finflow] Falha ao atualizar transação:", error.message, error);
-      throw new Error(error.message);
+      throw new Error(cardMigrationMessage(error.message));
     }
   },
 

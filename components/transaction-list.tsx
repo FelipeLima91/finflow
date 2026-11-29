@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { exportTransactionsCsv } from "@/lib/period";
 import { cn, parseLocalDate } from "@/lib/utils";
-import { Transaction } from "@/types";
+import { CreditCard, Transaction } from "@/types";
 import {
   ArrowRight,
   Download,
@@ -31,6 +31,7 @@ interface TransactionListProps {
   onOpenRecurring?: () => void;
   pendingRecurringCount?: number;
   limit?: number;
+  cards?: CreditCard[];
 }
 
 type TypeFilter = "all" | "expense" | "income";
@@ -43,6 +44,7 @@ export function TransactionList({
   onOpenRecurring,
   pendingRecurringCount = 0,
   limit,
+  cards = [],
 }: TransactionListProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isEditingModal, setIsEditingModal] = useState(false);
@@ -160,7 +162,7 @@ export function TransactionList({
               variant="outline"
               size="sm"
               onClick={() =>
-                exportTransactionsCsv(filteredTransactions, periodLabel)
+                exportTransactionsCsv(filteredTransactions, periodLabel, cards)
               }
               className="h-8 text-xs gap-1.5"
               title="Exportar movimentações visíveis para CSV"
@@ -248,6 +250,7 @@ export function TransactionList({
             transactions={displayedTransactions}
             isEditing={isEditing}
             onEdit={openEditModal}
+            cards={cards}
             emptyMessage={
               hasActiveFilters
                 ? "Nenhum lançamento encontrado com esse filtro."
@@ -319,6 +322,7 @@ export function TransactionList({
                             transactions={groupTransacoes}
                             isEditing={isEditingModal}
                             onEdit={openEditModal}
+                            cards={cards}
                           />
                         </div>
                       )
@@ -341,6 +345,7 @@ export function TransactionList({
         onOpenChange={(open) => !open && setEditingTransaction(null)}
         onSave={onUpdate}
         onDelete={handleDeleteFromModal}
+        cards={cards}
       />
 
       <DeleteTransactionDialog

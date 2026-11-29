@@ -1,0 +1,580 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CreditCard as CreditCardIcon,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash,
+  X,
+} from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { formatCurrency } from "@/lib/period";
+import {
+  Invoice,
+  InvoiceStatus,
+  formatShortDate,
+  invoicesForCard,
+  todayKey,
+} from "@/lib/credit-card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { TransactionTable } from "@/components/transactions/transaction-table";
+import { CreditCard, Transaction } from "@/types";
+
+interface CreditCardsPanelProps {
+  cards: CreditCard[];
+  /** Todas as transações (sem filtro de período): faturas atravessam meses. */
+  transacoes: Transaction[];
+  manageOpen: boolean;
+  onManageOpenChange: (open: boolean) => void;
+  onCreate: (card: Omit<CreditCard, "id">) => Promise<void>;
+  onUpdate: (id: string, card: Omit<CreditCard, "id">) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}
+
+const STATUS_LABEL: Record<InvoiceStatus, string> = {
+  paga: "Vencida",
+  fechada: "Fechada",
+  aberta: "Aberta",
+  futura: "Futura",
+};
+
+const STATUS_CLASS: Record<InvoiceStatus, string> = {
+  paga: "bg-muted text-muted-foreground",
+  fechada: "bg-expense-muted text-expense",
+  aberta: "bg-primary/10 text-primary",
+  futura: "bg-muted text-muted-foreground",
+};
+
+export function CreditCardsPanel({
+  cards,
+  transacoes,
+  manageOpen,
+  onManageOpenChange,
+  onCreate,
+  onUpdate,
+  onDelete,
+}: CreditCardsPanelProps) {
+  const today = todayKey();
+  const [detail, setDetail] = useState<{ cardId: string; dueDate: string } | null>(
+    null
+  );
+
+  const summaries = useMemo(
+    () =>
+      cards.map((card) => {
+        const invoices = invoicesForCard(transacoes, card, today);
+        const pending = invoices.filter((i) => i.status !== "paga");
+        const next = pending[0] ?? null;
+        const later = pending.slice(1).reduce((acc, i) => acc + i.total, 0);
+        return { card, invoices, next, later };
+      }),
+    [cards, transacoes, today]
+  );
+
+  const totalPending = summaries.reduce(
+    (acc, s) => acc + (s.next?.total ?? 0) + s.later,
+    0
+  );
+
+  const detailSummary = detail
+    ? summaries.find((s) => s.card.id === detail.cardId) ?? null
+    : null;
+
+  return (
+    <>
+      <div className="surface-card rounded-2xl p-5 md:p-6">
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <CreditCardIcon className="h-4 w-4 shrink-0 text-primary" />
+            <h2 className="whitespace-nowrap text-base font-semibold text-foreground">
+              Cartões
+            </h2>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onManageOpenChange(true)}
+            className="h-7 px-2 text-xs text-muted-foreground hover:text-primary"
+          >
+            {cards.length === 0 ? (
+              <>
+                <Plus className="mr-1 h-3 w-3" /> Cadastrar
+              </>
+            ) : (
+              <>
+                <Pencil className="mr-1 h-3 w-3" /> Gerenciar
+              </>
+            )}
+          </Button>
+        </div>
+
+        {cards.length === 0 ? (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Cadastre seu cartão com o dia de fechamento e de vencimento. As compras
+            no crédito entram no relatório no dia da compra, mas só saem do saldo
+            no vencimento da fatura.
+          </p>
+        ) : (
+          <>
+            <ul className="space-y-2.5">
+              {summaries.map(({ card, next, later, invoices }) => (
+                <li key={card.id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDetail({
+                        cardId: card.id,
+                        dueDate:
+                          next?.dueDate ?? invoices[invoices.length - 1]?.dueDate ?? "",
+                      })
+                    }
+                    disabled={invoices.length === 0}
+                    className="group w-full rounded-xl border border-border/70 bg-muted/30 p-3 text-left transition-colors enabled:hover:border-primary/30 enabled:hover:bg-muted/60 enabled:cursor-pointer disabled:cursor-default"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-semibold text-foreground">
+                        {card.name}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                        fecha {card.closing_day} · vence {card.due_day}
+                      </span>
+                    </div>
+
+                    {next ? (
+                      <div className="mt-2 flex items-end justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <span
+                              className={cn(
+                                "rounded-full px-1.5 py-px font-semibold",
+                                STATUS_CLASS[next.status]
+                              )}
+                            >
+                              {STATUS_LABEL[next.status]}
+                            </span>
+                            <span className="tabular-nums">
+                              vence {formatShortDate(next.dueDate)}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-lg font-bold tabular-nums text-foreground">
+                            {formatCurrency(next.total)}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1 text-right text-[11px] text-muted-foreground">
+                          {later > 0 && (
+                            <span className="tabular-nums">
+                              + {formatCurrency(later)} depois
+                            </span>
+                          )}
+                          <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-1.5 text-xs text-muted-foreground">
+                        Nenhuma fatura a pagar.
+                      </p>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            {totalPending > 0 && (
+              <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
+                <span className="text-muted-foreground">Total a pagar nos cartões</span>
+                <span className="font-semibold tabular-nums text-expense">
+                  {formatCurrency(totalPending)}
+                </span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <InvoiceDialog
+        open={Boolean(detailSummary)}
+        onOpenChange={(open) => !open && setDetail(null)}
+        card={detailSummary?.card ?? null}
+        invoices={detailSummary?.invoices ?? []}
+        dueDate={detail?.dueDate ?? ""}
+        onSelectDueDate={(dueDate) =>
+          setDetail((prev) => (prev ? { ...prev, dueDate } : prev))
+        }
+        cards={cards}
+      />
+
+      <ManageCardsDialog
+        open={manageOpen}
+        onOpenChange={onManageOpenChange}
+        cards={cards}
+        onCreate={onCreate}
+        onUpdate={onUpdate}
+        onDelete={onDelete}
+      />
+    </>
+  );
+}
+
+// --- Detalhe da fatura --------------------------------------------------------
+
+function InvoiceDialog({
+  open,
+  onOpenChange,
+  card,
+  invoices,
+  dueDate,
+  onSelectDueDate,
+  cards,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  card: CreditCard | null;
+  invoices: Invoice[];
+  dueDate: string;
+  onSelectDueDate: (dueDate: string) => void;
+  cards: CreditCard[];
+}) {
+  const index = invoices.findIndex((i) => i.dueDate === dueDate);
+  const invoice: Invoice | null = index >= 0 ? invoices[index] : null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[95vw] max-w-[620px] max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <CreditCardIcon className="h-5 w-5 text-primary" />
+            Fatura · {card?.name}
+          </DialogTitle>
+        </DialogHeader>
+
+        {invoice ? (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/30 p-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Fatura anterior"
+                disabled={index <= 0}
+                onClick={() => onSelectDueDate(invoices[index - 1].dueDate)}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <div className="min-w-0 text-center">
+                <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-px font-semibold",
+                      STATUS_CLASS[invoice.status]
+                    )}
+                  >
+                    {STATUS_LABEL[invoice.status]}
+                  </span>
+                  <span className="tabular-nums">
+                    fecha {formatShortDate(invoice.closingDate)} · vence{" "}
+                    {formatShortDate(invoice.dueDate)}
+                  </span>
+                </div>
+                <div className="mt-1 text-2xl font-bold tabular-nums text-foreground">
+                  {formatCurrency(invoice.total)}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Próxima fatura"
+                disabled={index >= invoices.length - 1}
+                onClick={() => onSelectDueDate(invoices[index + 1].dueDate)}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              {invoice.items.length}{" "}
+              {invoice.items.length === 1 ? "lançamento" : "lançamentos"}. Confira com
+              a fatura do banco — para corrigir algo, edite o lançamento na lista de
+              movimentações.
+            </p>
+
+            <TransactionTable
+              transactions={invoice.items}
+              isEditing={false}
+              onEdit={() => {}}
+              cards={cards}
+              readOnly
+            />
+          </div>
+        ) : (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            Nenhuma compra neste cartão ainda.
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// --- Cadastro de cartões ----------------------------------------------------
+
+function ManageCardsDialog({
+  open,
+  onOpenChange,
+  cards,
+  onCreate,
+  onUpdate,
+  onDelete,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  cards: CreditCard[];
+  onCreate: (card: Omit<CreditCard, "id">) => Promise<void>;
+  onUpdate: (id: string, card: Omit<CreditCard, "id">) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [closingDay, setClosingDay] = useState("");
+  const [dueDay, setDueDay] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const closing = Number(closingDay);
+  const due = Number(dueDay);
+  const validDay = (n: number) => Number.isInteger(n) && n >= 1 && n <= 31;
+  const isValid = name.trim().length > 0 && validDay(closing) && validDay(due);
+
+  function resetForm() {
+    setEditingId(null);
+    setName("");
+    setClosingDay("");
+    setDueDay("");
+    setError(null);
+  }
+
+  function startEdit(card: CreditCard) {
+    setEditingId(card.id);
+    setName(card.name);
+    setClosingDay(String(card.closing_day));
+    setDueDay(String(card.due_day));
+    setConfirmDeleteId(null);
+    setError(null);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isValid) return;
+    setSaving(true);
+    setError(null);
+    const payload = { name: name.trim(), closing_day: closing, due_day: due };
+    try {
+      if (editingId) await onUpdate(editingId, payload);
+      else await onCreate(payload);
+      resetForm();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao salvar o cartão");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(id: string) {
+    setSaving(true);
+    setError(null);
+    try {
+      await onDelete(id);
+      setConfirmDeleteId(null);
+      if (editingId === id) resetForm();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao remover o cartão");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          resetForm();
+          setConfirmDeleteId(null);
+        }
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent className="w-[95vw] max-w-[460px] max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <CreditCardIcon className="h-5 w-5 text-primary" />
+            Cartões de crédito
+          </DialogTitle>
+        </DialogHeader>
+
+        {cards.length > 0 && (
+          <ul className="divide-y divide-border/50 rounded-xl border border-border/70">
+            {cards.map((card) => (
+              <li
+                key={card.id}
+                className="flex items-center justify-between gap-2 px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {card.name}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground tabular-nums">
+                    Fecha dia {card.closing_day} · vence dia {card.due_day}
+                  </p>
+                </div>
+                {confirmDeleteId === card.id ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="h-7 text-xs"
+                      disabled={saving}
+                      onClick={() => handleDelete(card.id)}
+                    >
+                      Remover
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Cancelar"
+                      onClick={() => setConfirmDeleteId(null)}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Editar ${card.name}`}
+                      onClick={() => startEdit(card)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Remover ${card.name}`}
+                      className="hover:text-expense"
+                      onClick={() => setConfirmDeleteId(card.id)}
+                    >
+                      <Trash className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {confirmDeleteId && (
+          <p className="text-[11px] text-muted-foreground">
+            As compras já lançadas nesse cartão continuam no histórico e saindo do
+            saldo na data da fatura.
+          </p>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-3.5">
+          <p className="text-xs font-semibold text-foreground">
+            {editingId ? "Editar cartão" : "Novo cartão"}
+          </p>
+          <div className="space-y-1">
+            <Label htmlFor="card-name" className="text-xs">
+              Nome
+            </Label>
+            <Input
+              id="card-name"
+              placeholder="Ex: Nubank, Itaú Black..."
+              maxLength={40}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="h-9 bg-card text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="card-closing" className="text-xs">
+                Dia do fechamento
+              </Label>
+              <Input
+                id="card-closing"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={31}
+                placeholder="Ex: 3"
+                value={closingDay}
+                onChange={(e) => setClosingDay(e.target.value)}
+                className="h-9 bg-card text-sm tabular-nums"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="card-due" className="text-xs">
+                Dia do vencimento
+              </Label>
+              <Input
+                id="card-due"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={31}
+                placeholder="Ex: 10"
+                value={dueDay}
+                onChange={(e) => setDueDay(e.target.value)}
+                className="h-9 bg-card text-sm tabular-nums"
+              />
+            </div>
+          </div>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            Compras a partir do dia do fechamento vão para a fatura seguinte.
+            {editingId &&
+              " Mudar os dias vale para os próximos lançamentos; os já feitos mantêm a fatura."}
+          </p>
+
+          {error && <p className="text-xs font-medium text-expense">{error}</p>}
+
+          <div className="flex justify-end gap-2">
+            {editingId && (
+              <Button type="button" variant="outline" size="sm" onClick={resetForm}>
+                Cancelar
+              </Button>
+            )}
+            <Button type="submit" size="sm" disabled={!isValid || saving}>
+              {saving ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Plus className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              {editingId ? "Salvar" : "Adicionar cartão"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

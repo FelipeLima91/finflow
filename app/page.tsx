@@ -8,10 +8,17 @@ import { PeriodFilter } from "@/components/period-filter";
 import { MemberSummary } from "@/components/member-summary";
 import { CategoryBreakdown } from "@/components/category-breakdown";
 import { RecurringModal } from "@/components/recurring-modal";
+import { CreditCardsPanel } from "@/components/credit-cards-panel";
+import {
+  cashMonthKey,
+  filterByCashPeriod,
+  isCardTransaction,
+} from "@/lib/credit-card";
 import {
   currentMonthKey,
   defaultPeriod,
   filterByPeriod,
+  monthKey,
   monthOptions,
   periodLabel,
   previousPeriod,
@@ -19,7 +26,7 @@ import {
 } from "@/lib/period";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/lib/supabase";
-import { CategoryBudget, RecurringTemplate, Transaction } from "@/types";
+import { CategoryBudget, CreditCard, RecurringTemplate, Transaction } from "@/types";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -28,15 +35,33 @@ import {
   TransactionService,
 } from "@/services/transactionService";
 import {
+  LOCAL_CARDS_KEY,
+  createCreditCard,
   createRecurringTemplate,
   deleteBudget,
+  deleteCreditCard,
   deleteRecurringTemplate,
   getBudgets,
+  getCreditCards,
   getRecurringTemplates,
+  updateCreditCard,
   upsertBudget,
 } from "@/services/householdExtrasService";
 import { Button } from "@/components/ui/button";
 import { Clock, LogOut, X } from "lucide-react";
+
+/**
+ * Para montar a barra de meses: um mês aparece se tiver compra OU fatura
+ * vencendo nele (ex: dezembro só com o pagamento da fatura de novembro).
+ */
+function withCashDates(list: Transaction[]): Transaction[] {
+  const extras = list
+    .filter((t) => t.card_due_date)
+    .map((t) => ({ ...t, date: t.card_due_date as string }));
+  return extras.length ? [...list, ...extras] : list;
+}
+
+const memberKey = (t: Transaction) => t.author?.id ?? t.user_id ?? "desconhecido";
 
 export default function Home() {
   const router = useRouter();
@@ -44,6 +69,8 @@ export default function Home() {
   const [budgets, setBudgets] = useState<CategoryBudget[]>([]);
   const [recurringTemplates, setRecurringTemplates] = useState<RecurringTemplate[]>([]);
   const [recurringOpen, setRecurringOpen] = useState(false);
+  const [cards, setCards] = useState<CreditCard[]>([]);
+  const [cardsOpen, setCardsOpen] = useState(false);
   const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const [period, setPeriod] = useState<Period>("all");
@@ -51,7 +78,10 @@ export default function Home() {
   const hasInitializedPeriod = useRef(false);
 
   // Meses disponíveis, derivados das transações existentes
-  const mesesDisponiveis = useMemo(() => monthOptions(transacoes), [transacoes]);
+  const mesesDisponiveis = useMemo(
+    () => monthOptions(withCashDates(transacoes)),
+    [transacoes]
+  );
 
   // Transações do período selecionado e do período anterior
   const transacoesDoPeriodo = useMemo(
@@ -81,13 +111,43 @@ export default function Home() {
 
   const periodoAnterior = useMemo(() => previousPeriod(period), [period]);
 
-  const transacoesAnteriores = useMemo(() => {
-    const base = periodoAnterior ? filterByPeriod(transacoes, periodoAnterior) : [];
+  // SALDO = visão da conta: compra no cartão só conta no vencimento da fatura.
+  // (A lista, as categorias e o "por pessoa" seguem a data da compra.)
+  const transacoesCaixa = useMemo(() => {
+    const base = filterByCashPeriod(transacoes, period);
     if (!selectedMemberId) return base;
-    return base.filter(
-      (t) => (t.author?.id ?? t.user_id ?? "desconhecido") === selectedMemberId
-    );
+    return base.filter((t) => memberKey(t) === selectedMemberId);
+  }, [transacoes, period, selectedMemberId]);
+
+  const transacoesCaixaAnteriores = useMemo(() => {
+    const base = periodoAnterior ? filterByCashPeriod(transacoes, periodoAnterior) : [];
+    if (!selectedMemberId) return base;
+    return base.filter((t) => memberKey(t) === selectedMemberId);
   }, [transacoes, periodoAnterior, selectedMemberId]);
+
+  // Cartão no período: quanto saiu da conta em faturas e quanto já foi gasto
+  // (compra até o fim do mês) mas só sai em faturas seguintes.
+  const cardSummary = useMemo(() => {
+    const doMembro = (t: Transaction) =>
+      !selectedMemberId || memberKey(t) === selectedMemberId;
+    const paid = transacoesCaixa
+      .filter((t) => t.type === "expense" && isCardTransaction(t))
+      .reduce((acc, t) => acc + Number(t.amount), 0);
+    const pending =
+      period === "all"
+        ? 0
+        : transacoes
+            .filter(
+              (t) =>
+                t.type === "expense" &&
+                isCardTransaction(t) &&
+                doMembro(t) &&
+                monthKey(t.date) <= period &&
+                cashMonthKey(t) > period
+            )
+            .reduce((acc, t) => acc + Number(t.amount), 0);
+    return { paid, pending };
+  }, [transacoes, transacoesCaixa, period, selectedMemberId]);
 
   // Quantidade de contas fixas pendentes no mês ativo/atual
   const pendingRecurringCount = useMemo(() => {
@@ -115,17 +175,19 @@ export default function Home() {
     setTransacoes(list);
     if (!hasInitializedPeriod.current) {
       hasInitializedPeriod.current = true;
-      setPeriod(defaultPeriod(list));
+      setPeriod(defaultPeriod(withCashDates(list)));
     }
   }, []);
 
   const fetchExtras = useCallback(async (guest: boolean) => {
-    const [bRes, rRes] = await Promise.all([
+    const [bRes, rRes, cRes] = await Promise.all([
       getBudgets(guest),
       getRecurringTemplates(guest),
+      getCreditCards(guest),
     ]);
     setBudgets(bRes.items);
     setRecurringTemplates(rRes.items);
+    setCards(cRes.items);
   }, []);
 
   async function handleSalvar(dadosDoFormulario: Omit<Transaction, "id">) {
@@ -136,7 +198,7 @@ export default function Home() {
       await fetchTransacoes(service);
     } catch (error) {
       console.error(error);
-      alert("Erro ao salvar");
+      alert(error instanceof Error && error.message.includes("migration") ? error.message : "Erro ao salvar");
     }
   }
 
@@ -148,7 +210,7 @@ export default function Home() {
       await fetchTransacoes(service);
     } catch (error) {
       console.error(error);
-      alert("Erro ao salvar lançamentos");
+      alert(error instanceof Error && error.message.includes("migration") ? error.message : "Erro ao salvar lançamentos");
     }
   }
 
@@ -166,7 +228,7 @@ export default function Home() {
       await fetchTransacoes(service);
     } catch (error) {
       console.error(error);
-      alert("Erro ao atualizar a transação");
+      alert(error instanceof Error && error.message.includes("migration") ? error.message : "Erro ao atualizar a transação");
     }
   }
 
@@ -192,6 +254,23 @@ export default function Home() {
     await fetchExtras(isGuest);
   }
 
+  async function handleCreateCard(card: Omit<CreditCard, "id">) {
+    await createCreditCard(isGuest, card);
+    await fetchExtras(isGuest);
+  }
+
+  async function handleUpdateCard(id: string, card: Omit<CreditCard, "id">) {
+    await updateCreditCard(isGuest, id, card);
+    await fetchExtras(isGuest);
+  }
+
+  async function handleDeleteCard(id: string) {
+    await deleteCreditCard(isGuest, id);
+    // No banco, as compras perdem o card_id (on delete set null) — recarrega.
+    await fetchExtras(isGuest);
+    if (service) await fetchTransacoes(service);
+  }
+
   const handleLogout = async () => {
     if (isGuest) {
       localStorage.removeItem("isGuest");
@@ -199,6 +278,7 @@ export default function Home() {
       localStorage.removeItem("finflow_guest_session_start");
       localStorage.removeItem("finflow_budgets");
       localStorage.removeItem("finflow_recurring");
+      localStorage.removeItem(LOCAL_CARDS_KEY);
       router.replace("/login");
     } else {
       await supabase.auth.signOut();
@@ -254,6 +334,13 @@ export default function Home() {
             { event: "*", schema: "public", table: "transactions" },
             () => {
               fetchTransacoes(svc);
+            }
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "credit_cards" },
+            () => {
+              fetchExtras(false);
             }
           )
           .subscribe();
@@ -384,8 +471,9 @@ export default function Home() {
 
           {/* CARDS DE RESUMO */}
           <SummaryCards
-            transacoes={transacoesVisiveis}
-            previousTransacoes={transacoesAnteriores}
+            transacoes={transacoesCaixa}
+            previousTransacoes={transacoesCaixaAnteriores}
+            cardSummary={cards.length > 0 || cardSummary.paid > 0 ? cardSummary : undefined}
             periodLabel={periodLabel(period)}
             previousLabel={periodoAnterior ? periodLabel(periodoAnterior) : null}
           />
@@ -396,11 +484,22 @@ export default function Home() {
             <div className="lg:col-span-4 space-y-6">
               <div className="surface-card rounded-2xl p-5 md:p-6">
                 <NewTransactionForm
+                  cards={cards}
+                  onManageCards={() => setCardsOpen(true)}
                   onSave={handleSalvar}
                   onSaveMany={handleSalvarVarias}
                   onSaveRecurring={handleCreateRecurring}
                 />
               </div>
+              <CreditCardsPanel
+                cards={cards}
+                transacoes={transacoes}
+                manageOpen={cardsOpen}
+                onManageOpenChange={setCardsOpen}
+                onCreate={handleCreateCard}
+                onUpdate={handleUpdateCard}
+                onDelete={handleDeleteCard}
+              />
               <CategoryBreakdown
                 transacoes={transacoesVisiveis}
                 periodLabel={periodLabel(period)}
@@ -426,6 +525,7 @@ export default function Home() {
                 onOpenRecurring={() => setRecurringOpen(true)}
                 pendingRecurringCount={pendingRecurringCount}
                 limit={8}
+                cards={cards}
               />
             </div>
           </div>
