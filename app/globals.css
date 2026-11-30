@@ -233,6 +233,23 @@
   animation: finflow-bubble-reverse 22s ease-in-out infinite;
 }
 
+/* Linha recém-lançada na lista: verde que se dissolve */
+@keyframes finflow-row-flash {
+  0%,
+  35% {
+    background-color: color-mix(in oklab, var(--income) 20%, transparent);
+    box-shadow: inset 3px 0 0 var(--income);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 3px 0 0 transparent;
+  }
+}
+
+.animate-row-flash {
+  animation: finflow-row-flash 3s ease-out;
+}
+
 .animate-finflow-fade-up {
   animation: finflow-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

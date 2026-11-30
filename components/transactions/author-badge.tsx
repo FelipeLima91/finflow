@@ -2,6 +2,7 @@
 
 import { Profile } from "@/types";
 import { cn } from "@/lib/utils";
+import { SOFT_TONE, isColorKey } from "@/lib/colors";
 import { Hint } from "@/components/ui/tooltip";
 
 // Tons suaves derivados dos tokens do design system, escolhidos de forma
@@ -63,7 +64,9 @@ export function AuthorBadge({
       className={cn(
         "inline-flex shrink-0 items-center justify-center rounded-full font-semibold ring-1 ring-inset select-none",
         size === "md" ? "h-8 w-8 text-xs" : "h-6 w-6 text-[10px]",
-        toneFor(author?.id ?? initials)
+        isColorKey(author?.color)
+          ? SOFT_TONE[author.color]
+          : toneFor(author?.id ?? initials)
       )}
     >
       {initials}

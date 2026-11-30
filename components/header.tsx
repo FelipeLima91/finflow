@@ -29,6 +29,10 @@ import Link from "next/link";
 import { Profile } from "@/types";
 import { AuthorBadge } from "./transactions/author-badge";
 import { cn } from "@/lib/utils";
+import { ColorPicker } from "./color-picker";
+import { type ColorKey, isColorKey } from "@/lib/colors";
+import { isMissingColumnError } from "@/services/transactionService";
+import { toast } from "sonner";
 import { Hint } from "@/components/ui/tooltip";
 
 export function Header({
@@ -45,6 +49,7 @@ export function Header({
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [nameInput, setNameInput] = useState("");
+  const [colorInput, setColorInput] = useState<ColorKey | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const { theme, toggleTheme } = useTheme();
@@ -58,15 +63,17 @@ export function Header({
       } = await supabase.auth.getUser();
       if (!user || cancelled) return;
 
-      const { data } = await supabase
-        .from("profiles")
-        .select("id, email, display_name")
-        .eq("id", user.id)
-        .maybeSingle();
+      const profileQuery = (cols: string) =>
+        supabase.from("profiles").select(cols).eq("id", user.id).maybeSingle();
+      let { data, error } = await profileQuery("id, email, display_name, color");
+      // Sem a migration 006 a coluna color não existe: busca sem ela.
+      if (isMissingColumnError(error, "color")) {
+        ({ data, error } = await profileQuery("id, email, display_name"));
+      }
 
       if (cancelled) return;
       if (data) {
-        setProfile(data as Profile);
+        setProfile(data as unknown as Profile);
       } else {
         setProfile({
           id: user.id,
@@ -104,6 +111,7 @@ export function Header({
   const openProfileModal = () => {
     if (!activeProfile) return;
     setNameInput(activeProfile.display_name || displayName || "");
+    setColorInput(isColorKey(activeProfile.color) ? activeProfile.color : null);
     setProfileError(null);
     setProfileOpen(true);
   };
@@ -115,18 +123,35 @@ export function Header({
     setProfileError(null);
 
     const trimmed = nameInput.trim();
-    const { error } = await supabase
-      .from("profiles")
-      .update({ display_name: trimmed })
-      .eq("id", activeProfile.id);
+    const update = (fields: Partial<Profile>) =>
+      supabase.from("profiles").update(fields).eq("id", activeProfile.id);
+
+    let { error } = await update({ display_name: trimmed, color: colorInput });
+    let colorSaved = true;
+    if (isMissingColumnError(error, "color")) {
+      // Banco sem a migration 006: salva só o nome e avisa sobre a cor.
+      ({ error } = await update({ display_name: trimmed }));
+      colorSaved = false;
+    }
 
     if (error) {
-      setProfileError("Não foi possível atualizar seu nome.");
+      setProfileError("Não foi possível atualizar seu perfil.");
       setSavingProfile(false);
       return;
     }
 
-    setProfile({ ...activeProfile, display_name: trimmed });
+    setProfile({
+      ...activeProfile,
+      display_name: trimmed,
+      color: colorSaved ? colorInput : activeProfile.color,
+    });
+    if (!colorSaved && colorInput) {
+      toast.warning("Nome salvo, mas a cor não", {
+        description: "Rode a migration 006_cores.sql no Supabase para salvar cores.",
+      });
+    } else {
+      toast.success("Perfil atualizado");
+    }
     setSavingProfile(false);
     setProfileOpen(false);
     onProfileUpdated?.();
@@ -217,17 +242,18 @@ export function Header({
                 Visitante
               </span>
             ) : activeProfile && displayName ? (
-              <Hint label="Editar seu nome">
+              <Hint label="Editar seu perfil">
                 <button
                   type="button"
                   onClick={openProfileModal}
-                  className="group hidden md:flex items-center gap-2 rounded-full border border-border/70 bg-card px-2 py-1 pr-3 shadow-2xs transition-colors hover:border-primary/40 hover:bg-muted/40 cursor-pointer"
+                  aria-label="Editar seu perfil"
+                  className="group flex items-center gap-2 rounded-full border border-border/70 bg-card p-1 shadow-2xs transition-colors hover:border-primary/40 hover:bg-muted/40 cursor-pointer md:px-2 md:py-1 md:pr-3"
                 >
-                  <AuthorBadge author={activeProfile} size="sm" />
-                  <span className="max-w-[140px] truncate text-xs font-medium text-foreground">
+                  <AuthorBadge author={activeProfile} size="sm" withTooltip={false} />
+                  <span className="hidden max-w-[140px] truncate text-xs font-medium text-foreground md:inline">
                     {displayName}
                   </span>
-                  <Pencil className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                  <Pencil className="hidden h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 md:block" />
                 </button>
               </Hint>
             ) : null}
@@ -271,7 +297,8 @@ export function Header({
           <DialogHeader>
             <DialogTitle>Seu perfil</DialogTitle>
             <DialogDescription>
-              Esse nome aparece na lista de movimentações e no resumo por pessoa.
+              Seu nome e sua cor aparecem na lista de movimentações e no resumo
+              por pessoa.
             </DialogDescription>
           </DialogHeader>
 
@@ -298,6 +325,26 @@ export function Header({
               />
             </div>
 
+            <div className="space-y-1.5">
+              <Label>Sua cor</Label>
+              <div className="flex items-center gap-3">
+                <AuthorBadge
+                  author={{
+                    ...(activeProfile ?? { id: "", email: null }),
+                    display_name: nameInput || activeProfile?.display_name || null,
+                    color: colorInput,
+                  }}
+                  size="md"
+                  withTooltip={false}
+                />
+                <ColorPicker
+                  aria-label="Cor do seu círculo"
+                  value={colorInput}
+                  onChange={setColorInput}
+                />
+              </div>
+            </div>
+
             {profileError && (
               <p className="text-xs font-medium text-expense">{profileError}</p>
             )}
@@ -321,7 +368,7 @@ export function Header({
                     Salvando...
                   </>
                 ) : (
-                  "Salvar nome"
+                  "Salvar"
                 )}
               </Button>
             </DialogFooter>

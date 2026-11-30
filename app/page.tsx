@@ -98,6 +98,7 @@ export default function Home() {
   const [period, setPeriod] = useState<Period>("all");
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const hasInitializedPeriod = useRef(false);
+  const idsRef = useRef<Set<string>>(new Set());
 
   // "Quem pagou": compra em cartão com dono conta para o dono; o resto, para
   // quem lançou. Usado no "Por pessoa", no acerto 50/50 e no filtro por pessoa.
@@ -198,12 +199,27 @@ export default function Home() {
   const fetchTransacoes = useCallback(async (svc: TransactionService) => {
     const data = await svc.getAll();
     const list = data || [];
+    idsRef.current = new Set(list.map((t) => t.id));
     setTransacoes(list);
     if (!hasInitializedPeriod.current) {
       hasInitializedPeriod.current = true;
       setPeriod(defaultPeriod(withCashDates(list)));
     }
+    return list;
   }, []);
+
+  // Destaca na lista o que acabou de ser lançado (some sozinho em ~3s)
+  const [highlightIds, setHighlightIds] = useState<Set<string>>(new Set());
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  async function createAndHighlight(svc: TransactionService, create: () => Promise<void>) {
+    const before = new Set(idsRef.current);
+    await create();
+    const list = await fetchTransacoes(svc);
+    const fresh = list.filter((t) => !before.has(t.id)).map((t) => t.id);
+    setHighlightIds(new Set(fresh));
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => setHighlightIds(new Set()), 3200);
+  }
 
   const fetchExtras = useCallback(async (guest: boolean) => {
     const [bRes, rRes, cRes, mRes] = await Promise.all([
@@ -234,8 +250,7 @@ export default function Home() {
   async function handleSalvar(dadosDoFormulario: Omit<Transaction, "id">) {
     if (!service) return;
     try {
-      await service.create(dadosDoFormulario);
-      await fetchTransacoes(service);
+      await createAndHighlight(service, () => service.create(dadosDoFormulario));
     } catch (error) {
       notifyError(error, "Não foi possível salvar o lançamento");
     }
@@ -244,8 +259,7 @@ export default function Home() {
   async function handleSalvarVarias(items: Omit<Transaction, "id">[]) {
     if (!service) return;
     try {
-      await service.createMany(items);
-      await fetchTransacoes(service);
+      await createAndHighlight(service, () => service.createMany(items));
     } catch (error) {
       notifyError(error, "Não foi possível salvar os lançamentos");
     }
@@ -351,14 +365,11 @@ export default function Home() {
         onSave={handleSalvar}
         onSaveMany={handleSalvarVarias}
         onSaveRecurring={handleCreateRecurring}
-        onSaved={
-          variant === "drawer"
-            ? (label) => {
-                setFormOpen(false);
-                toast.success(label);
-              }
-            : undefined
-        }
+        onSaved={(label, description) => {
+          toast.success(label, { description });
+          // No celular, deixa ver o botão verde por um instante antes de fechar
+          if (variant === "drawer") setTimeout(() => setFormOpen(false), 700);
+        }}
       />
     );
   }
@@ -501,7 +512,10 @@ export default function Home() {
       <Header
         isGuest={isGuest}
         onGuestLogout={handleLogout}
-        onProfileUpdated={() => service && fetchTransacoes(service)}
+        onProfileUpdated={() => {
+          if (service) fetchTransacoes(service);
+          fetchExtras(isGuest);
+        }}
       />
 
       <main className="flex-1 px-3 pt-6 pb-28 sm:px-4 md:px-8 md:pt-8 lg:pb-8">
@@ -618,6 +632,7 @@ export default function Home() {
                 pendingRecurringCount={pendingRecurringCount}
                 limit={8}
                 cards={cards}
+                highlightIds={highlightIds}
               />
             </div>
           </div>

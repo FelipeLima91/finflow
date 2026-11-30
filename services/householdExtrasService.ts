@@ -1,4 +1,8 @@
 import { supabase } from "@/lib/supabase";
+import { isMissingColumnError } from "@/services/transactionService";
+
+const MIGRATION_006_MSG =
+  "Para salvar cores, rode a migration 006_cores.sql no Supabase.";
 import { CategoryBudget, CreditCard, Profile, RecurringTemplate } from "@/types";
 
 const LOCAL_BUDGETS_KEY = "finflow_budgets";
@@ -213,10 +217,16 @@ export async function getCreditCards(isGuest: boolean): Promise<{
     return { items: readLocal<CreditCard>(LOCAL_CARDS_KEY), usingLocalFallback: false };
   }
 
-  const { data, error } = await supabase
-    .from("credit_cards")
-    .select("id, name, closing_day, due_day, credit_limit, owner_id")
-    .order("name");
+  const cardsQuery = (cols: string) =>
+    supabase.from("credit_cards").select(cols).order("name");
+  let { data, error } = await cardsQuery(
+    "id, name, closing_day, due_day, credit_limit, owner_id, color"
+  );
+  if (isMissingColumnError(error, "color")) {
+    ({ data, error } = await cardsQuery(
+      "id, name, closing_day, due_day, credit_limit, owner_id"
+    ));
+  }
 
   if (isMissingTableError(error)) {
     return { items: readLocal<CreditCard>(LOCAL_CARDS_KEY), usingLocalFallback: true };
@@ -227,7 +237,23 @@ export async function getCreditCards(isGuest: boolean): Promise<{
     return { items: [], usingLocalFallback: false };
   }
 
-  return { items: (data as CreditCard[]) || [], usingLocalFallback: false };
+  return { items: (data as unknown as CreditCard[]) || [], usingLocalFallback: false };
+}
+
+/**
+ * Grava o cartão; se o banco ainda não tem a coluna `color` (migration 006),
+ * tenta de novo sem ela quando nenhuma cor foi escolhida, ou explica o que falta.
+ */
+async function writeCard(
+  write: (payload: Omit<CreditCard, "id">) => PromiseLike<{ error: { code?: string; message: string } | null }>,
+  card: Omit<CreditCard, "id">
+): Promise<{ code?: string; message: string } | null> {
+  const { error } = await write(card);
+  if (!isMissingColumnError(error, "color")) return error;
+  if (card.color) return { message: MIGRATION_006_MSG };
+  const rest = { ...card };
+  delete rest.color;
+  return (await write(rest)).error;
 }
 
 export async function createCreditCard(
@@ -240,7 +266,7 @@ export async function createCreditCard(
     return;
   }
 
-  const { error } = await supabase.from("credit_cards").insert(card);
+  const error = await writeCard((c) => supabase.from("credit_cards").insert(c), card);
   if (isMissingTableError(error)) {
     // Sem a migration 005 o cartão até seria salvo localmente, mas a compra
     // não conseguiria gravar card_id/card_due_date no banco. Melhor avisar.
@@ -265,7 +291,10 @@ export async function updateCreditCard(
     return;
   }
 
-  const { error } = await supabase.from("credit_cards").update(card).eq("id", id);
+  const error = await writeCard(
+    (c) => supabase.from("credit_cards").update(c).eq("id", id),
+    card
+  );
   if (error) throw new Error(error.message);
 }
 
@@ -288,13 +317,15 @@ export async function deleteCreditCard(isGuest: boolean, id: string): Promise<vo
 /** Pessoas da household (a RLS de profiles já limita aos membros). Vazio no modo visitante. */
 export async function getHouseholdMembers(isGuest: boolean): Promise<Profile[]> {
   if (isGuest) return [];
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("id, email, display_name")
-    .order("display_name");
+  const profilesQuery = (cols: string) =>
+    supabase.from("profiles").select(cols).order("display_name");
+  let { data, error } = await profilesQuery("id, email, display_name, color");
+  if (isMissingColumnError(error, "color")) {
+    ({ data, error } = await profilesQuery("id, email, display_name"));
+  }
   if (error) {
     console.error("[finflow] Falha ao buscar membros:", error.message, error);
     return [];
   }
-  return (data as Profile[]) || [];
+  return (data as unknown as Profile[]) || [];
 }

@@ -10,10 +10,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/toggle-group";
+import { SOLID, isColorKey } from "@/lib/colors";
 import {
   ArrowDownCircle,
   ArrowUpCircle,
   Check,
+  CheckCircle2,
   ChevronsUpDown,
   CreditCard as CreditCardIcon,
   Layers,
@@ -61,13 +63,12 @@ import {
 
 import { CreditCard, Profile, RecurringTemplate, Transaction } from "@/types";
 import { Hint } from "@/components/ui/tooltip";
-import { Badge } from "@/components/ui/badge";
 
 interface NewTransactionFormProps {
   /** "drawer": dentro do painel do celular (sem o cabeçalho próprio). */
   variant?: "card" | "drawer";
-  /** Chamado depois de salvar com sucesso, com um resumo ("Saída adicionada"). */
-  onSaved?: (label: string) => void;
+  /** Chamado depois de salvar com sucesso, com título e resumo para o toast. */
+  onSaved?: (label: string, description: string) => void;
   /** Cartões cadastrados. Vazio = só aparece o atalho para cadastrar. */
   cards?: CreditCard[];
   /** Abre o gerenciador de cartões. */
@@ -138,6 +139,12 @@ export function NewTransactionForm({
 
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [justSaved, setJustSaved] = React.useState(false);
+  // Texto do botão no estado de sucesso ("Saída lançada!")
+  const [savedLabel, setSavedLabel] = React.useState("");
+  const savedTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => {
+    if (savedTimer.current) clearTimeout(savedTimer.current);
+  }, []);
 
   const activeCategories = categoriesForType(
     type === "entrada" ? "income" : "expense"
@@ -321,14 +328,30 @@ export function NewTransactionForm({
       setInvestmentType("CDB");
       setCustomInvestmentType("");
       setInvestmentAsset("");
+      const isInstallments = installments > 1 && dbType === "expense";
+      setSavedLabel(
+        isInstallments
+          ? `Lançado em ${installments}x!`
+          : dbType === "income"
+          ? "Entrada lançada!"
+          : "Saída lançada!"
+      );
       setJustSaved(true);
-      setTimeout(() => setJustSaved(false), 2200);
+      if (savedTimer.current) clearTimeout(savedTimer.current);
+      savedTimer.current = setTimeout(() => setJustSaved(false), 2600);
       onSaved?.(
-        installments > 1 && dbType === "expense"
+        isInstallments
           ? `Lançado em ${installments}x`
           : dbType === "income"
           ? "Entrada adicionada"
-          : "Saída adicionada"
+          : "Saída adicionada",
+        [
+          finalDescription,
+          formatCurrency(numericAmount),
+          selectedCard ? `Cartão ${selectedCard.name}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
       );
     } catch {
       // O erro já foi avisado (toast) por quem salvou; mantém os campos
@@ -352,11 +375,6 @@ export function NewTransactionForm({
             Registre uma entrada ou despesa
           </p>
         </div>
-        {justSaved && (
-          <Badge variant="income" size="sm" className="font-semibold animate-in fade-in">
-            <Check /> Salvo
-          </Badge>
-        )}
       </div>
       )}
 
@@ -705,12 +723,24 @@ export function NewTransactionForm({
                               aria-pressed={active}
                               onClick={() => setCardId(card.id)}
                               className={cn(
-                                "max-w-full truncate rounded-full border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
+                                "inline-flex max-w-full items-center gap-1.5 truncate rounded-full border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
                                 active
-                                  ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                                  ? cn(
+                                      "border-transparent text-white shadow-2xs",
+                                      isColorKey(card.color) ? SOLID[card.color] : "bg-primary"
+                                    )
                                   : "border-border bg-card text-muted-foreground hover:text-foreground"
                               )}
                             >
+                              {!active && (
+                                <span
+                                  aria-hidden="true"
+                                  className={cn(
+                                    "size-2 shrink-0 rounded-full",
+                                    isColorKey(card.color) ? SOLID[card.color] : "bg-primary"
+                                  )}
+                                />
+                              )}
                               {card.name}
                               {ownerFirstName && (
                                 <span className={cn("font-normal", active ? "opacity-80" : "opacity-70")}>
@@ -854,9 +884,19 @@ export function NewTransactionForm({
             !isInvestmentTypeValid ||
             (isCredit && !selectedCard)
           }
-          className="w-full"
+          className={cn(
+            "w-full transition-all duration-300",
+            justSaved &&
+              "bg-income text-income-foreground hover:bg-income disabled:opacity-100 animate-in zoom-in-95"
+          )}
+          aria-live="polite"
         >
-          {isSubmitting ? (
+          {justSaved ? (
+            <>
+              <CheckCircle2 className="mr-2 h-5 w-5 animate-in zoom-in-50 duration-300" />
+              {savedLabel}
+            </>
+          ) : isSubmitting ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               Salvando...

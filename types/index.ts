@@ -7,6 +7,8 @@ export interface Profile {
   id: string;
   email: string | null;
   display_name: string | null;
+  /** Cor escolhida para o círculo com as iniciais (ver lib/colors.ts). */
+  color?: string | null;
 }
 
 export interface Transaction {
@@ -40,6 +42,8 @@ export interface CreditCard {
   credit_limit?: number | null;
   /** Dono do cartão (profiles.id). Compras nele contam como pagas por essa pessoa no acerto. */
   owner_id?: string | null;
+  /** Cor da etiqueta do cartão (ver lib/colors.ts). */
+  color?: string | null;
 }
 
 export interface CategoryBudget {

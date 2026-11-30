@@ -81,6 +81,7 @@ Os scripts SQL ficam em [`supabase/`](supabase/) e devem ser colados no **SQL Ed
 | [`migrations/003_orcamentos_e_recorrencias.sql`](supabase/migrations/003_orcamentos_e_recorrencias.sql) | Cria `category_budgets`, `recurring_transactions` e habilita Realtime | Uma vez, para limites, fixas e tempo real |
 | [`migrations/004_seguranca_hardening.sql`](supabase/migrations/004_seguranca_hardening.sql) | Trava `user_id`/`household_id` em updates, valida valores positivos e limites de tamanho | Uma vez, para reforço de segurança |
 | [`migrations/005_cartoes_credito.sql`](supabase/migrations/005_cartoes_credito.sql) | Cria `credit_cards` (com limite e dono) e adiciona `card_id`/`card_due_date` em `transactions` | Uma vez, para usar cartões de crédito (rode de novo se já tinha rodado uma versão anterior) |
+| [`migrations/006_cores.sql`](supabase/migrations/006_cores.sql) | Adiciona `color` em `profiles` e `credit_cards` (cor do círculo da pessoa e da etiqueta do cartão) | Uma vez, para salvar cores (sem ela o app funciona com as cores automáticas) |
 
 Os scripts são **idempotentes e aditivos** — podem rodar mais de uma vez sem apagar dados.
 
@@ -144,6 +145,8 @@ A página principal (`page.tsx`) não sabe qual backend está usando — ela ape
 
 No computador, o formulário fica na coluna da esquerda. **No celular**, toque no botão flutuante **+ Lançamento** e o formulário abre num painel que desliza de baixo (arraste para baixo para fechar). Depois de salvar, o painel fecha e aparece a confirmação.
 
+Ao lançar, o botão fica verde ("Saída lançada!"), aparece uma confirmação com descrição e valor, e o lançamento novo pisca em verde na lista com a etiqueta **Novo**.
+
 Campos:
 
 - **Tipo**: escolha entre as abas **Saída** e **Entrada** (sem dropdown).
@@ -161,6 +164,7 @@ Compra no cartão tem **duas datas**: o dia da compra e o vencimento da fatura e
 - **Lançamento**: em **Pagamento**, escolha **Conta / Pix** ou **Crédito**. Só no Crédito aparecem os cartões, a fatura em que a compra cai e o limite disponível (com aviso se passar). Compras feitas **no dia da virada ou depois** vão para a fatura seguinte. Compras parceladas caem uma parcela por fatura.
 - **Saldo (cards do topo)**: segue a conta bancária. A compra no cartão só sai do saldo **no vencimento da fatura**. O card de saldo também mostra quanto já foi gasto no cartão e só sai nas próximas faturas, e o **saldo livre** descontando esse valor.
 - **Lista, Maiores gastos, Limites e Por pessoa**: seguem a **data da compra**, então o gasto aparece no mês em que você comprou.
+- **Cores**: cada cartão pode ter uma cor (em **Configurar cartões**), usada na etiqueta da lista, no painel e no formulário. Cada pessoa escolhe a cor do próprio círculo clicando no seu nome no topo (**Seu perfil**).
 - **Painel Cartões**: fatura atual de cada cartão (aberta/fechada), valor das próximas, limite disponível e total a pagar. Clique no cartão para conferir a fatura item a item com o banco. O limite usado conta tudo que ainda não venceu, incluindo parcelas futuras.
 - **Não lance o pagamento da fatura** como saída: as compras já estão lançadas, e ele contaria tudo duas vezes.
 

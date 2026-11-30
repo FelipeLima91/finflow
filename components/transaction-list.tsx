@@ -35,6 +35,8 @@ interface TransactionListProps {
   pendingRecurringCount?: number;
   limit?: number;
   cards?: CreditCard[];
+  /** Lançamentos recém-criados, destacados por alguns segundos. */
+  highlightIds?: Set<string>;
 }
 
 type TypeFilter = "all" | "expense" | "income";
@@ -48,6 +50,7 @@ export function TransactionList({
   pendingRecurringCount = 0,
   limit,
   cards = [],
+  highlightIds,
 }: TransactionListProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isEditingModal, setIsEditingModal] = useState(false);
@@ -243,6 +246,7 @@ export function TransactionList({
             isEditing={isEditing}
             onEdit={openEditModal}
             cards={cards}
+            highlightIds={highlightIds}
             emptyMessage={
               hasActiveFilters
                 ? "Nenhum lançamento encontrado com esse filtro."

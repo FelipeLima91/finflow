@@ -12,6 +12,7 @@ import { CreditCard as CreditCardIcon, Pencil, Receipt } from "lucide-react";
 import { AuthorBadge } from "./author-badge";
 import { Hint } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
+import { cardTone } from "@/lib/colors";
 
 interface TransactionTableProps {
   transactions: Transaction[];
@@ -22,6 +23,8 @@ interface TransactionTableProps {
   cards?: CreditCard[];
   /** Esconde o botão de editar (ex: detalhe da fatura). */
   readOnly?: boolean;
+  /** Linhas recém-lançadas: piscam em verde e ganham a etiqueta "Novo". */
+  highlightIds?: Set<string>;
 }
 
 export function TransactionTable({
@@ -31,8 +34,10 @@ export function TransactionTable({
   emptyMessage = "Nenhuma transação registrada neste período.",
   cards = [],
   readOnly = false,
+  highlightIds,
 }: TransactionTableProps) {
   const cardNames = new Map(cards.map((c) => [c.id, c.name]));
+  const cardColors = new Map(cards.map((c) => [c.id, c.color]));
 
   if (transactions.length === 0) {
     return (
@@ -49,6 +54,7 @@ export function TransactionTable({
     <ul className="divide-y divide-border/40">
       {transactions.map((transaction) => {
         const isIncome = transaction.type === "income";
+        const isNew = highlightIds?.has(transaction.id) ?? false;
         const parsedDate = parseLocalDate(transaction.date);
         const shortDate = parsedDate.toLocaleDateString("pt-BR", {
           day: "2-digit",
@@ -70,7 +76,10 @@ export function TransactionTable({
         return (
           <li
             key={transaction.id}
-            className="group flex items-center justify-between gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50"
+            className={cn(
+              "group flex items-center justify-between gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50",
+              isNew && "animate-row-flash"
+            )}
           >
             {/* Ícone compacto + Descrição & Categoria/Data */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -127,7 +136,10 @@ export function TransactionTable({
                       variant="info"
                       size="xs"
                       tabIndex={0}
-                      className="min-w-0 shrink text-[11px]"
+                      className={cn(
+                        "min-w-0 shrink text-[11px] ring-1 ring-inset",
+                        cardTone(transaction.card_id ? cardColors.get(transaction.card_id) : null)
+                      )}
                     >
                       <CreditCardIcon />
                       <span className="hidden truncate sm:inline">
@@ -147,6 +159,11 @@ export function TransactionTable({
 
             {/* Valor + Avatar + Editar */}
             <div className="flex items-center gap-2 shrink-0">
+              {isNew && (
+                <Badge variant="income" size="xs" className="font-semibold animate-in zoom-in-50">
+                  Novo
+                </Badge>
+              )}
               <span
                 className={cn(
                   "text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap",
