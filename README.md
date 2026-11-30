@@ -82,6 +82,7 @@ Os scripts SQL ficam em [`supabase/`](supabase/) e devem ser colados no **SQL Ed
 | [`migrations/004_seguranca_hardening.sql`](supabase/migrations/004_seguranca_hardening.sql) | Trava `user_id`/`household_id` em updates, valida valores positivos e limites de tamanho | Uma vez, para reforço de segurança |
 | [`migrations/005_cartoes_credito.sql`](supabase/migrations/005_cartoes_credito.sql) | Cria `credit_cards` (com limite e dono) e adiciona `card_id`/`card_due_date` em `transactions` | Uma vez, para usar cartões de crédito (rode de novo se já tinha rodado uma versão anterior) |
 | [`migrations/006_cores.sql`](supabase/migrations/006_cores.sql) | Adiciona `color` em `profiles` e `credit_cards` (cor do círculo da pessoa e da etiqueta do cartão) | Uma vez, para salvar cores (sem ela o app funciona com as cores automáticas) |
+| [`migrations/007_corrige_checagem_cartao.sql`](supabase/migrations/007_corrige_checagem_cartao.sql) | Correção de segurança: as checagens de cartão passam a usar o `household_id` salvo em edições | Uma vez, se você já rodou a 005 antes desta correção |
 
 Os scripts são **idempotentes e aditivos** — podem rodar mais de uma vez sem apagar dados.
 

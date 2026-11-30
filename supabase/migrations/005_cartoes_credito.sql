@@ -48,12 +48,17 @@ alter table public.credit_cards
   add column if not exists owner_id uuid references public.profiles (id) on delete set null;
 
 -- O dono precisa ser membro da mesma household do cartão
+-- Em UPDATE usa o household_id SALVO (old): este trigger roda antes do
+-- trg_lock_card_household (ordem alfabética), então new.household_id ainda
+-- seria o valor enviado na requisição.
 create or replace function public.check_card_owner_household()
 returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  hh uuid := case when tg_op = 'UPDATE' then old.household_id else new.household_id end;
 begin
   if new.owner_id is not null and not exists (
     select 1 from public.household_members m
-    where m.user_id = new.owner_id and m.household_id = new.household_id
+    where m.user_id = new.owner_id and m.household_id = hh
   ) then
     raise exception 'O dono do cartão precisa ser membro desta conta';
   end if;
@@ -94,12 +99,16 @@ create index if not exists transactions_card_due_idx
 
 -- O cartão precisa ser da MESMA household da transação (evita apontar para
 -- o cartão de outra conta via API).
+-- Em UPDATE usa o household_id SALVO (old): este trigger roda antes do
+-- trg_lock_transactions_ownership (ordem alfabética).
 create or replace function public.check_transaction_card_household()
 returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  hh uuid := case when tg_op = 'UPDATE' then old.household_id else new.household_id end;
 begin
   if new.card_id is not null and not exists (
     select 1 from public.credit_cards c
-    where c.id = new.card_id and c.household_id = new.household_id
+    where c.id = new.card_id and c.household_id = hh
   ) then
     raise exception 'Cartão inválido para esta conta';
   end if;
