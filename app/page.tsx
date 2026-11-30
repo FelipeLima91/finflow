@@ -584,11 +584,12 @@ export default function Home() {
             previousLabel={periodoAnterior ? periodLabel(periodoAnterior) : null}
           />
 
-          {/* ÁREA PRINCIPAL: FORMULÁRIO E TABELA */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* COLUNA DA ESQUERDA: NOVA TRANSAÇÃO + MAIORES GASTOS + POR PESSOA.
-                No celular vem DEPOIS da lista (order-2): o formulário vira painel. */}
-            <div className="order-2 lg:order-none lg:col-span-4 space-y-6">
+          {/* ÁREA PRINCIPAL
+              Desktop: coluna da esquerda (formulário, cartões, maiores gastos) e a
+              lista à direita esticada até a mesma altura; "Por pessoa" embaixo,
+              na largura toda. Celular: lista primeiro (o formulário vira painel). */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="order-2 space-y-6 lg:order-none lg:col-span-4">
               {isDesktop && (
                 <div className="surface-card rounded-2xl p-5 md:p-6">
                   {renderForm("card")}
@@ -611,6 +612,28 @@ export default function Home() {
                 onSaveBudget={handleSaveBudget}
                 onDeleteBudget={handleDeleteBudget}
               />
+            </div>
+
+            {/* HISTÓRICO: no desktop ocupa a altura da coluna da esquerda
+                (absolute) e rola por dentro, sem empurrar o layout. */}
+            <div className="order-1 min-w-0 lg:relative lg:order-none lg:col-span-8">
+              <div className="surface-card flex flex-col rounded-2xl p-5 md:p-6 lg:absolute lg:inset-0">
+                <TransactionList
+                  transacoes={transacoesVisiveis}
+                  periodLabel={periodLabel(period)}
+                  onDelete={handleExcluir}
+                  onUpdate={handleUpdate}
+                  onOpenRecurring={() => setRecurringOpen(true)}
+                  pendingRecurringCount={pendingRecurringCount}
+                  limit={isDesktop ? 30 : 8}
+                  fill={isDesktop}
+                  cards={cards}
+                  highlightIds={highlightIds}
+                />
+              </div>
+            </div>
+
+            <div className="order-3 min-w-0 lg:col-span-12 empty:hidden">
               <MemberSummary
                 transacoes={transacoesDoPeriodo}
                 periodLabel={periodLabel(period)}
@@ -618,21 +641,6 @@ export default function Home() {
                 onSelectMember={setSelectedMemberId}
                 resolvePayer={payerOf}
                 hasCardOwners={hasCardOwners}
-              />
-            </div>
-
-            {/* COLUNA DA DIREITA: HISTÓRICO */}
-            <div className="order-1 lg:order-none lg:col-span-8 min-w-0 surface-card rounded-2xl p-5 md:p-6">
-              <TransactionList
-                transacoes={transacoesVisiveis}
-                periodLabel={periodLabel(period)}
-                onDelete={handleExcluir}
-                onUpdate={handleUpdate}
-                onOpenRecurring={() => setRecurringOpen(true)}
-                pendingRecurringCount={pendingRecurringCount}
-                limit={8}
-                cards={cards}
-                highlightIds={highlightIds}
               />
             </div>
           </div>

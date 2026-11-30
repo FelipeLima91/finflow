@@ -37,6 +37,8 @@ interface TransactionListProps {
   cards?: CreditCard[];
   /** Lançamentos recém-criados, destacados por alguns segundos. */
   highlightIds?: Set<string>;
+  /** Ocupa a altura do container e rola por dentro (desktop). */
+  fill?: boolean;
 }
 
 type TypeFilter = "all" | "expense" | "income";
@@ -51,6 +53,7 @@ export function TransactionList({
   limit,
   cards = [],
   highlightIds,
+  fill = false,
 }: TransactionListProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isEditingModal, setIsEditingModal] = useState(false);
@@ -132,7 +135,7 @@ export function TransactionList({
   const hasActiveFilters = search.trim().length > 0 || typeFilter !== "all";
 
   return (
-    <div className="min-w-0 flex flex-col h-full">
+    <div className={cn("min-w-0 flex flex-col h-full", fill && "min-h-0")}>
       {/* Cabeçalho da lista */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2">
@@ -239,8 +242,13 @@ export function TransactionList({
         </div>
       )}
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="flex-1 min-w-0">
+      <div className={cn("flex-1 flex flex-col min-w-0", fill && "min-h-0")}>
+        <div
+          className={cn(
+            "flex-1 min-w-0",
+            fill && "-mx-2 min-h-0 overflow-y-auto px-2 [scrollbar-gutter:stable]"
+          )}
+        >
           <TransactionTable
             transactions={displayedTransactions}
             isEditing={isEditing}
