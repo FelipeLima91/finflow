@@ -186,7 +186,16 @@ Clicando em qualquer card, abre um relatório com gráficos de pizza (por catego
 
 Cada linha da tabela termina com um **círculo colorido** com as iniciais de quem registrou. A cor é determinística — a mesma pessoa sempre tem a mesma. Passe o mouse para ver nome e email.
 
-Abaixo do formulário, o bloco **"Por pessoa"** mostra quanto cada um lançou no período. *(Só aparece quando há 2+ pessoas.)*
+O bloco **"Por pessoa"** mostra, no período, de onde vem e para onde vai o dinheiro de cada um, mesmo com a conta sendo toda conjunta *(só aparece quando há 2+ pessoas)*:
+
+- **Entrou**: entradas, sem contar resgate de investimento
+- **Gastou**: saídas, sem contar aportes; compra no cartão conta para o **dono do cartão**
+- **Investiu**: aportes menos resgates
+- **Sobrou**: entrou − gastou − investiu (vira **Faltou** quando fica negativo)
+- Uma barra mostra a divisão entre gasto, investido e sobra, e quanto cada um representa nos gastos da casa
+- O **acerto 50/50** considera só os gastos (investimento é patrimônio, não consumo)
+
+Tocar numa pessoa filtra a tela toda por ela.
 
 ### ✏️ Editar e Excluir Transação
 
