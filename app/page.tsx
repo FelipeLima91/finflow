@@ -519,7 +519,7 @@ export default function Home() {
       />
 
       <main className="flex-1 px-3 pt-6 pb-28 sm:px-4 md:px-8 md:pt-8 lg:pb-8">
-        <div className="mx-auto max-w-6xl space-y-6">
+        <div className="mx-auto max-w-6xl space-y-6 finflow-stagger">
           {isGuest && (
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-amber-300/60 dark:border-amber-700/50 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-2.5 text-sm text-amber-900 dark:text-amber-200">
               <div className="flex items-center gap-2">

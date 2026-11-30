@@ -250,6 +250,33 @@
   animation: finflow-row-flash 3s ease-out;
 }
 
+/*
+ * Entrada suave do conteúdo depois do esqueleto (shimmer): cada bloco filho
+ * aparece com fade + leve subida, em cascata.
+ */
+@keyframes finflow-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.finflow-stagger > * {
+  /* backwards: segura o estado inicial durante o atraso da cascata e, ao
+     terminar, não deixa transform aplicado (evita quebrar position: fixed) */
+  animation: finflow-reveal 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.finflow-stagger > :nth-child(2) { animation-delay: 70ms; }
+.finflow-stagger > :nth-child(3) { animation-delay: 140ms; }
+.finflow-stagger > :nth-child(4) { animation-delay: 210ms; }
+.finflow-stagger > :nth-child(5) { animation-delay: 280ms; }
+.finflow-stagger > :nth-child(6) { animation-delay: 350ms; }
+.finflow-stagger > :nth-child(n + 7) { animation-delay: 420ms; }
+
 .animate-finflow-fade-up {
   animation: finflow-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -257,7 +284,8 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-finflow-bubble,
   .animate-finflow-bubble-slow,
-  .animate-finflow-fade-up {
+  .animate-finflow-fade-up,
+  .finflow-stagger > * {
     animation: none !important;
   }
 }

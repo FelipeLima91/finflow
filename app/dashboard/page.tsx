@@ -365,7 +365,7 @@ export default function DashboardPage() {
       <Header isGuest={isGuest} onGuestLogout={handleGuestLogout} />
 
       <main className="flex-1 px-3 py-6 sm:px-4 md:px-8 md:py-8">
-        <div className="mx-auto max-w-6xl space-y-6">
+        <div className="mx-auto max-w-6xl space-y-6 finflow-stagger">
           {/* Cabeçalho da página + filtro de período */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
