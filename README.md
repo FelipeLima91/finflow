@@ -160,7 +160,7 @@ Campos:
 Compra no cartão tem **duas datas**: o dia da compra e o vencimento da fatura em que ela cai.
 
 - **Configurar**: no painel **Cartões → Gerenciar** (ou em **Pagamento → Crédito**), informe nome, **de quem é o cartão**, **dia da virada** (fechamento), **dia de pagar a fatura** e, se quiser, o **limite**.
-- **Dono do cartão**: com duas pessoas na conta, cada cartão tem um dono. O painel agrupa os cartões por pessoa e, no **Por pessoa** / **acerto 50/50**, a compra no cartão conta para o **dono do cartão** (não para quem lançou). O saldo continua sendo um só, da casa.
+- **Dono do cartão**: com duas pessoas na conta, cada cartão tem um dono. O painel agrupa os cartões por pessoa e, no **Por pessoa**, a compra no cartão conta para o **dono do cartão** (não para quem lançou). O saldo continua sendo um só, da casa.
 - **Lançamento**: em **Pagamento**, escolha **Conta / Pix** ou **Crédito**. Só no Crédito aparecem os cartões, a fatura em que a compra cai e o limite disponível (com aviso se passar). Compras feitas **no dia da virada ou depois** vão para a fatura seguinte. Compras parceladas caem uma parcela por fatura.
 - **Saldo (cards do topo)**: segue a conta bancária. A compra no cartão só sai do saldo **no vencimento da fatura**. O card de saldo também mostra quanto já foi gasto no cartão e só sai nas próximas faturas, e o **saldo livre** descontando esse valor.
 - **Lista, Maiores gastos, Limites e Por pessoa**: seguem a **data da compra**, então o gasto aparece no mês em que você comprou.
@@ -193,7 +193,6 @@ O bloco **"Por pessoa"** mostra, no período, de onde vem e para onde vai o dinh
 - **Investiu**: aportes menos resgates
 - **Sobrou**: entrou − gastou − investiu (vira **Faltou** quando fica negativo)
 - Uma barra mostra a divisão entre gasto, investido e sobra, e quanto cada um representa nos gastos da casa
-- O **acerto 50/50** considera só os gastos (investimento é patrimônio, não consumo)
 
 Tocar numa pessoa filtra a tela toda por ela.
 

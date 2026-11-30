@@ -479,7 +479,7 @@ function ManageCardsDialog({
   const [ownerId, setOwnerId] = useState<string | null>(null);
   const [colorInput, setColorInput] = useState<ColorKey | null>(null);
   const memberById = new Map(members.map((m) => [m.id, m]));
-  // Com 2+ pessoas, o dono é obrigatório (é ele que entra no acerto 50/50)
+  // Com 2+ pessoas, o dono é obrigatório (as compras contam para ele no "Por pessoa")
   const ownerRequired = members.length >= 2;
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);

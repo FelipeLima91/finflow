@@ -42,8 +42,8 @@ create policy "cards_household_delete" on public.credit_cards for delete
 alter table public.credit_cards
   add column if not exists credit_limit numeric(12,2) check (credit_limit is null or credit_limit > 0);
 
--- Dono do cartão (Felipe, Patricia...). No acerto 50/50, a compra no cartão
--- conta como paga pelo dono, não por quem lançou.
+-- Dono do cartão (Felipe, Patricia...). No "Por pessoa", a compra no cartão
+-- conta como gasto do dono, não de quem lançou.
 alter table public.credit_cards
   add column if not exists owner_id uuid references public.profiles (id) on delete set null;
 

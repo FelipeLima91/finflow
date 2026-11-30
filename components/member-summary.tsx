@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { ArrowRightLeft, CheckCircle2, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import { Transaction, Profile } from "@/types";
 import { formatCurrency } from "@/lib/period";
 import { cn } from "@/lib/utils";
@@ -99,18 +99,6 @@ export function MemberSummary({
 
   const totalSpentAll = members.reduce((sum, m) => sum + m.spent, 0);
 
-  // Acerto 50/50 dos GASTOS (investimento não entra: é patrimônio, não consumo)
-  let settlement: { from: string; to: string; amount: number } | null = null;
-  if (members.length === 2 && totalSpentAll > 0) {
-    const [a, b] = members;
-    const diff = (a.spent - b.spent) / 2;
-    if (Math.abs(diff) >= 1) {
-      settlement =
-        diff > 0
-          ? { from: b.name, to: a.name, amount: diff }
-          : { from: a.name, to: b.name, amount: Math.abs(diff) };
-    }
-  }
 
   return (
     <div className="surface-card rounded-2xl p-5 md:p-6">
@@ -213,32 +201,10 @@ export function MemberSummary({
         <Legend className="bg-income/80" label="Sobrou" />
       </div>
 
-      {/* Acerto automático 50/50 dos gastos */}
-      {totalSpentAll > 0 && members.length === 2 && (
-        <div className="mt-4 rounded-xl border border-border/70 bg-muted/40 px-3 py-2.5 text-xs">
-          {hasCardOwners && (
-            <p className="mb-1.5 text-[11px] text-muted-foreground">
-              Compras no cartão contam para o dono do cartão.
-            </p>
-          )}
-          {settlement ? (
-            <div className="flex items-center gap-2 text-foreground">
-              <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span>
-                <strong>Acerto (50/50):</strong> {settlement.from} transfere{" "}
-                <strong className="text-primary tabular-nums">
-                  {formatCurrency(settlement.amount)}
-                </strong>{" "}
-                para {settlement.to}
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 font-medium text-income">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              <span>Gastos divididos igualmente neste período!</span>
-            </div>
-          )}
-        </div>
+      {hasCardOwners && (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Compras no cartão contam para o dono do cartão.
+        </p>
       )}
     </div>
   );

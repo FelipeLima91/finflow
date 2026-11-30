@@ -101,7 +101,7 @@ export default function Home() {
   const idsRef = useRef<Set<string>>(new Set());
 
   // "Quem pagou": compra em cartão com dono conta para o dono; o resto, para
-  // quem lançou. Usado no "Por pessoa", no acerto 50/50 e no filtro por pessoa.
+  // quem lançou. Usado no "Por pessoa" e no filtro por pessoa.
   const payerOf = useMemo(() => makePayerResolver(cards, members), [cards, members]);
   const memberKey = useCallback((t: Transaction) => payerOf(t).key, [payerOf]);
   const hasCardOwners = cards.some((c) => c.owner_id);
