@@ -11,17 +11,17 @@ import { RecurringModal } from "@/components/recurring-modal";
 import { CreditCardsPanel } from "@/components/credit-cards-panel";
 import {
   cardOutstanding,
-  cashMonthKey,
   makePayerResolver,
   personName,
   filterByCashPeriod,
   isCardTransaction,
+  pendingCardPurchases,
+  todayKey,
 } from "@/lib/credit-card";
 import {
   currentMonthKey,
   defaultPeriod,
   filterByPeriod,
-  monthKey,
   monthOptions,
   periodLabel,
   previousPeriod,
@@ -152,28 +152,24 @@ export default function Home() {
     [cards, transacoes]
   );
 
-  // Cartão no período: quanto saiu da conta em faturas e quanto já foi gasto
-  // (compra até o fim do mês) mas só sai em faturas seguintes.
+  // Cartão no período: faturas que já venceram (já saíram do saldo) e compras
+  // que ainda vão sair — inclusive a fatura que vence mais adiante neste mês.
   const cardSummary = useMemo(() => {
-    const doMembro = (t: Transaction) =>
-      !selectedMemberId || memberKey(t) === selectedMemberId;
+    const today = todayKey();
     const paid = transacoesCaixa
       .filter((t) => t.type === "expense" && isCardTransaction(t))
       .reduce((acc, t) => acc + Number(t.amount), 0);
-    const pending =
-      period === "all"
-        ? 0
-        : transacoes
-            .filter(
-              (t) =>
-                t.type === "expense" &&
-                isCardTransaction(t) &&
-                doMembro(t) &&
-                monthKey(t.date) <= period &&
-                cashMonthKey(t) > period
-            )
-            .reduce((acc, t) => acc + Number(t.amount), 0);
-    return { paid, pending };
+    const pendingItems = pendingCardPurchases(transacoes, period, today).filter(
+      (t) => !selectedMemberId || memberKey(t) === selectedMemberId
+    );
+    const pending = pendingItems.reduce((acc, t) => acc + Number(t.amount), 0);
+    // Próximo vencimento ainda por vir (só faz sentido se for depois de hoje)
+    const nextDue =
+      pendingItems
+        .map((t) => t.card_due_date as string)
+        .filter((d) => d > today)
+        .sort()[0] ?? null;
+    return { paid, pending, nextDue };
   }, [transacoes, transacoesCaixa, period, selectedMemberId, memberKey]);
 
   // Quantidade de contas fixas pendentes no mês ativo/atual

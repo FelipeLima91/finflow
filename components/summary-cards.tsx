@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { cn, parseLocalDate } from "@/lib/utils";
+import { formatShortDate } from "@/lib/credit-card";
 import {
   Dialog,
   DialogContent,
@@ -52,10 +53,12 @@ interface SummaryCardsProps {
   previousLabel: string | null;
   /**
    * Cartão de crédito no período (opcional):
-   * - paid: faturas que vencem no período (já estão nas Saídas e no Saldo)
-   * - pending: compras feitas até o fim do período que só saem em faturas seguintes
+   * - paid: faturas do período que JÁ venceram (já estão nas Saídas e no Saldo)
+   * - pending: compras no cartão que ainda vão sair da conta (inclusive a
+   *   fatura que vence mais adiante neste mês)
+   * - nextDue: próximo vencimento ainda por vir ("YYYY-MM-DD"), se houver
    */
-  cardSummary?: { paid: number; pending: number };
+  cardSummary?: { paid: number; pending: number; nextDue: string | null };
 }
 
 const CHART_COLORS = [
@@ -230,14 +233,17 @@ export function SummaryCards({
             <div className="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-blue-100/80 tabular-nums">
               <span className="inline-flex items-center gap-1.5">
                 <CreditCardIcon className="h-3.5 w-3.5 text-blue-200/80" />
-                Faturas no período {formatCurrency(cardSummary.paid)}
+                Faturas pagas {formatCurrency(cardSummary.paid)}
               </span>
               {cardSummary.pending > 0 && (
                 <span>
-                  A pagar depois{" "}
+                  A pagar{" "}
                   <strong className="font-semibold text-amber-200">
                     {formatCurrency(cardSummary.pending)}
-                  </strong>{" "}
+                  </strong>
+                  {cardSummary.nextDue && (
+                    <> (próx. {formatShortDate(cardSummary.nextDue)})</>
+                  )}{" "}
                   · Livre{" "}
                   <strong
                     className={cn(
@@ -421,8 +427,8 @@ export function SummaryCards({
                   Como o cartão entra no saldo
                 </p>
                 <p>
-                  Compras no crédito só saem do saldo no vencimento da fatura. As
-                  faturas que vencem neste período somam{" "}
+                  Compras no crédito só saem do saldo no dia do vencimento da
+                  fatura. As faturas que já venceram neste período somam{" "}
                   <strong className="text-foreground tabular-nums">
                     {formatCurrency(cardSummary.paid)}
                   </strong>{" "}
@@ -434,8 +440,11 @@ export function SummaryCards({
                     <strong className="text-foreground tabular-nums">
                       {formatCurrency(cardSummary.pending)}
                     </strong>{" "}
-                    já foram gastos no cartão e saem nas próximas faturas. Descontando
-                    isso, sobram{" "}
+                    já foram gastos no cartão e ainda vão sair da conta
+                    {cardSummary.nextDue
+                      ? ` (próximo vencimento em ${formatShortDate(cardSummary.nextDue)})`
+                      : ""}
+                    . Descontando isso, sobram{" "}
                     <strong
                       className={cn(
                         "tabular-nums",

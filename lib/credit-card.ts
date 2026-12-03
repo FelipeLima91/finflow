@@ -89,10 +89,58 @@ export function cashMonthKey(t: Pick<Transaction, "date" | "card_due_date">): st
 export const isCardTransaction = (t: Pick<Transaction, "card_due_date">) =>
   Boolean(t.card_due_date);
 
-/** Transações cujo impacto no saldo cai no período ("all" ou "YYYY-MM"). */
-export function filterByCashPeriod(transacoes: Transaction[], period: string): Transaction[] {
-  if (period === "all") return transacoes;
-  return transacoes.filter((t) => cashMonthKey(t) === period);
+/**
+ * Compra no cartão cuja fatura ainda não venceu: o dinheiro ainda não saiu da
+ * conta. No dia do vencimento ela já conta como paga.
+ */
+export function isUnpaidCard(
+  t: Pick<Transaction, "card_due_date">,
+  today = todayKey()
+): boolean {
+  return Boolean(t.card_due_date) && (t.card_due_date as string) > today;
+}
+
+/**
+ * Transações que JÁ afetaram o saldo no período ("all" ou "YYYY-MM").
+ * Compras no cartão só entram a partir do dia do vencimento da fatura — não
+ * no dia 1º do mês em que ela vence.
+ */
+export function filterByCashPeriod(
+  transacoes: Transaction[],
+  period: string,
+  today = todayKey()
+): Transaction[] {
+  return transacoes.filter(
+    (t) =>
+      (period === "all" || cashMonthKey(t) === period) && !isUnpaidCard(t, today)
+  );
+}
+
+/**
+ * Compras no cartão do período que ainda vão sair da conta.
+ * - Mês atual/futuro: feitas até o fim do mês e com fatura vencendo depois de hoje
+ *   (inclui a fatura que vence ainda neste mês, ex.: dia 10).
+ * - Mês passado: feitas no mês mas pagas em faturas de meses seguintes.
+ * - "all": tudo cuja fatura ainda não venceu.
+ */
+export function pendingCardPurchases(
+  transacoes: Transaction[],
+  period: string,
+  today = todayKey()
+): Transaction[] {
+  const cutoff =
+    period === "all"
+      ? today
+      : [endOfMonthKey(period), today].sort()[0]; // o que vier primeiro
+  return transacoes.filter(
+    (t) =>
+      t.type === "expense" &&
+      Boolean(t.card_due_date) &&
+      (period === "all" ||
+        // comprada até o fim do mês e com fatura vencendo neste mês ou depois
+        (monthKey(t.date) <= period && cashMonthKey(t) >= period)) &&
+      (t.card_due_date as string) > cutoff
+  );
 }
 
 /** "YYYY-MM-DD" de hoje no horário local. */
