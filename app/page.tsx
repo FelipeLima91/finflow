@@ -98,9 +98,10 @@ export default function Home() {
   const [period, setPeriod] = useState<Period>("all");
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const hasInitializedPeriod = useRef(false);
+  const idsRef = useRef<Set<string>>(new Set());
 
   // "Quem pagou": compra em cartão com dono conta para o dono; o resto, para
-  // quem lançou. Usado no "Por pessoa", no acerto 50/50 e no filtro por pessoa.
+  // quem lançou. Usado no "Por pessoa" e no filtro por pessoa.
   const payerOf = useMemo(() => makePayerResolver(cards, members), [cards, members]);
   const memberKey = useCallback((t: Transaction) => payerOf(t).key, [payerOf]);
   const hasCardOwners = cards.some((c) => c.owner_id);
@@ -198,12 +199,27 @@ export default function Home() {
   const fetchTransacoes = useCallback(async (svc: TransactionService) => {
     const data = await svc.getAll();
     const list = data || [];
+    idsRef.current = new Set(list.map((t) => t.id));
     setTransacoes(list);
     if (!hasInitializedPeriod.current) {
       hasInitializedPeriod.current = true;
       setPeriod(defaultPeriod(withCashDates(list)));
     }
+    return list;
   }, []);
+
+  // Destaca na lista o que acabou de ser lançado (some sozinho em ~3s)
+  const [highlightIds, setHighlightIds] = useState<Set<string>>(new Set());
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  async function createAndHighlight(svc: TransactionService, create: () => Promise<void>) {
+    const before = new Set(idsRef.current);
+    await create();
+    const list = await fetchTransacoes(svc);
+    const fresh = list.filter((t) => !before.has(t.id)).map((t) => t.id);
+    setHighlightIds(new Set(fresh));
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => setHighlightIds(new Set()), 3200);
+  }
 
   const fetchExtras = useCallback(async (guest: boolean) => {
     const [bRes, rRes, cRes, mRes] = await Promise.all([
@@ -234,8 +250,7 @@ export default function Home() {
   async function handleSalvar(dadosDoFormulario: Omit<Transaction, "id">) {
     if (!service) return;
     try {
-      await service.create(dadosDoFormulario);
-      await fetchTransacoes(service);
+      await createAndHighlight(service, () => service.create(dadosDoFormulario));
     } catch (error) {
       notifyError(error, "Não foi possível salvar o lançamento");
     }
@@ -244,8 +259,7 @@ export default function Home() {
   async function handleSalvarVarias(items: Omit<Transaction, "id">[]) {
     if (!service) return;
     try {
-      await service.createMany(items);
-      await fetchTransacoes(service);
+      await createAndHighlight(service, () => service.createMany(items));
     } catch (error) {
       notifyError(error, "Não foi possível salvar os lançamentos");
     }
@@ -351,14 +365,11 @@ export default function Home() {
         onSave={handleSalvar}
         onSaveMany={handleSalvarVarias}
         onSaveRecurring={handleCreateRecurring}
-        onSaved={
-          variant === "drawer"
-            ? (label) => {
-                setFormOpen(false);
-                toast.success(label);
-              }
-            : undefined
-        }
+        onSaved={(label, description) => {
+          toast.success(label, { description });
+          // No celular, deixa ver o botão verde por um instante antes de fechar
+          if (variant === "drawer") setTimeout(() => setFormOpen(false), 700);
+        }}
       />
     );
   }
@@ -501,11 +512,14 @@ export default function Home() {
       <Header
         isGuest={isGuest}
         onGuestLogout={handleLogout}
-        onProfileUpdated={() => service && fetchTransacoes(service)}
+        onProfileUpdated={() => {
+          if (service) fetchTransacoes(service);
+          fetchExtras(isGuest);
+        }}
       />
 
       <main className="flex-1 px-3 pt-6 pb-28 sm:px-4 md:px-8 md:pt-8 lg:pb-8">
-        <div className="mx-auto max-w-6xl space-y-6">
+        <div className="mx-auto max-w-6xl space-y-6 finflow-stagger">
           {isGuest && (
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-amber-300/60 dark:border-amber-700/50 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-2.5 text-sm text-amber-900 dark:text-amber-200">
               <div className="flex items-center gap-2">
@@ -570,11 +584,12 @@ export default function Home() {
             previousLabel={periodoAnterior ? periodLabel(periodoAnterior) : null}
           />
 
-          {/* ÁREA PRINCIPAL: FORMULÁRIO E TABELA */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* COLUNA DA ESQUERDA: NOVA TRANSAÇÃO + MAIORES GASTOS + POR PESSOA.
-                No celular vem DEPOIS da lista (order-2): o formulário vira painel. */}
-            <div className="order-2 lg:order-none lg:col-span-4 space-y-6">
+          {/* ÁREA PRINCIPAL
+              Desktop: coluna da esquerda (formulário, cartões, maiores gastos) e a
+              lista à direita esticada até a mesma altura; "Por pessoa" embaixo,
+              na largura toda. Celular: lista primeiro (o formulário vira painel). */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="order-2 space-y-6 lg:order-none lg:col-span-4">
               {isDesktop && (
                 <div className="surface-card rounded-2xl p-5 md:p-6">
                   {renderForm("card")}
@@ -597,6 +612,28 @@ export default function Home() {
                 onSaveBudget={handleSaveBudget}
                 onDeleteBudget={handleDeleteBudget}
               />
+            </div>
+
+            {/* HISTÓRICO: no desktop ocupa a altura da coluna da esquerda
+                (absolute) e rola por dentro, sem empurrar o layout. */}
+            <div className="order-1 min-w-0 lg:relative lg:order-none lg:col-span-8">
+              <div className="surface-card flex flex-col rounded-2xl p-5 md:p-6 lg:absolute lg:inset-0">
+                <TransactionList
+                  transacoes={transacoesVisiveis}
+                  periodLabel={periodLabel(period)}
+                  onDelete={handleExcluir}
+                  onUpdate={handleUpdate}
+                  onOpenRecurring={() => setRecurringOpen(true)}
+                  pendingRecurringCount={pendingRecurringCount}
+                  limit={isDesktop ? 30 : 8}
+                  fill={isDesktop}
+                  cards={cards}
+                  highlightIds={highlightIds}
+                />
+              </div>
+            </div>
+
+            <div className="order-3 min-w-0 lg:col-span-12 empty:hidden">
               <MemberSummary
                 transacoes={transacoesDoPeriodo}
                 periodLabel={periodLabel(period)}
@@ -604,20 +641,6 @@ export default function Home() {
                 onSelectMember={setSelectedMemberId}
                 resolvePayer={payerOf}
                 hasCardOwners={hasCardOwners}
-              />
-            </div>
-
-            {/* COLUNA DA DIREITA: HISTÓRICO */}
-            <div className="order-1 lg:order-none lg:col-span-8 min-w-0 surface-card rounded-2xl p-5 md:p-6">
-              <TransactionList
-                transacoes={transacoesVisiveis}
-                periodLabel={periodLabel(period)}
-                onDelete={handleExcluir}
-                onUpdate={handleUpdate}
-                onOpenRecurring={() => setRecurringOpen(true)}
-                pendingRecurringCount={pendingRecurringCount}
-                limit={8}
-                cards={cards}
               />
             </div>
           </div>

@@ -11,6 +11,16 @@ export interface TransactionService {
 
 const LOCAL_STORAGE_KEY = "finflow_guest_transactions";
 
+/** Coluna inexistente (migration ainda não rodada). */
+export function isMissingColumnError(
+  error: { code?: string; message?: string } | null,
+  column: string
+): boolean {
+  if (!error) return false;
+  const mentions = error.message?.includes(column) ?? false;
+  return (error.code === "42703" || error.code === "PGRST204" || mentions) && mentions;
+}
+
 /** Erro do PostgREST quando o banco ainda não tem as colunas de cartão. */
 function cardMigrationMessage(message: string): string {
   return /card_id|card_due_date/.test(message)
@@ -85,10 +95,17 @@ export const SupabaseTransactionService: TransactionService = {
   getAll: async () => {
     // Embute o perfil do autor via a FK transactions_author_fkey (user_id -> profiles.id).
     // A RLS já limita o resultado às transações da household do usuário logado.
-    const { data, error } = await supabase
-      .from("transactions")
-      .select("*, author:profiles!transactions_author_fkey(id, email, display_name)")
-      .order("date", { ascending: false });
+    const query = (authorCols: string) =>
+      supabase
+        .from("transactions")
+        .select(`*, author:profiles!transactions_author_fkey(${authorCols})`)
+        .order("date", { ascending: false });
+
+    let { data, error } = await query("id, email, display_name, color");
+    // Sem a migration 006 (cores) a coluna profiles.color não existe: busca sem ela.
+    if (isMissingColumnError(error, "color")) {
+      ({ data, error } = await query("id, email, display_name"));
+    }
 
     // Não engolir o erro: sem isso uma falha de RLS/schema vira "lista vazia"
     // silenciosa e fica impossível diagnosticar. Aqui só registramos (sem lançar)
@@ -97,7 +114,7 @@ export const SupabaseTransactionService: TransactionService = {
       console.error("[finflow] Falha ao buscar transações:", error.message, error);
     }
 
-    return (data as Transaction[]) || [];
+    return (data as unknown as Transaction[]) || [];
   },
 
   create: async (transaction) => {

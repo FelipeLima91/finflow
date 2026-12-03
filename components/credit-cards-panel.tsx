@@ -35,6 +35,8 @@ import {
 import { TransactionTable } from "@/components/transactions/transaction-table";
 import { AuthorBadge } from "@/components/transactions/author-badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ColorPicker } from "@/components/color-picker";
+import { SOLID, cardTone, isColorKey, type ColorKey } from "@/lib/colors";
 import { CreditCard, Profile, Transaction } from "@/types";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
@@ -217,8 +219,14 @@ export function CreditCardsPanel({
                               className="group w-full rounded-xl border border-border/70 bg-muted/30 p-3 text-left transition-colors enabled:hover:border-primary/30 enabled:hover:bg-muted/60 enabled:cursor-pointer disabled:cursor-default"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="truncate text-sm font-semibold text-foreground">
-                                  {card.name}
+                                <span
+                                  className={cn(
+                                    "inline-flex min-w-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-sm font-semibold ring-1 ring-inset",
+                                    cardTone(card.color),
+                                  )}
+                                >
+                                  <CreditCardIcon className="h-3.5 w-3.5 shrink-0" />
+                                  <span className="truncate">{card.name}</span>
                                 </span>
                                 <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
                                   vira {card.closing_day} · paga {card.due_day}
@@ -469,8 +477,9 @@ function ManageCardsDialog({
   const [dueDay, setDueDay] = useState("");
   const [limit, setLimit] = useState("");
   const [ownerId, setOwnerId] = useState<string | null>(null);
+  const [colorInput, setColorInput] = useState<ColorKey | null>(null);
   const memberById = new Map(members.map((m) => [m.id, m]));
-  // Com 2+ pessoas, o dono é obrigatório (é ele que entra no acerto 50/50)
+  // Com 2+ pessoas, o dono é obrigatório (as compras contam para ele no "Por pessoa")
   const ownerRequired = members.length >= 2;
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -492,6 +501,7 @@ function ManageCardsDialog({
     setDueDay("");
     setLimit("");
     setOwnerId(null);
+    setColorInput(null);
     setError(null);
   }
 
@@ -504,6 +514,7 @@ function ManageCardsDialog({
       card.credit_limit ? formatCurrency(Number(card.credit_limit)) : "",
     );
     setOwnerId(card.owner_id ?? null);
+    setColorInput(isColorKey(card.color) ? card.color : null);
     setConfirmDeleteId(null);
     setError(null);
   }
@@ -521,6 +532,7 @@ function ManageCardsDialog({
       credit_limit: limitValue > 0 ? limitValue : null,
       // No modo visitante não há membros: não envia o campo
       ...(members.length > 0 && { owner_id: ownerId }),
+      color: colorInput,
     };
     try {
       if (editingId) await onUpdate(editingId, payload);
@@ -573,19 +585,28 @@ function ManageCardsDialog({
                 key={card.id}
                 className="flex items-center justify-between gap-2 px-3 py-2.5"
               >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">
-                    {card.name}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
-                    {card.owner_id && memberById.get(card.owner_id)
-                      ? `${personName(memberById.get(card.owner_id))} · `
-                      : ""}
-                    Vira dia {card.closing_day} · paga dia {card.due_day}
-                    {card.credit_limit
-                      ? ` · limite ${formatCurrency(Number(card.credit_limit))}`
-                      : ""}
-                  </p>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "h-8 w-1.5 shrink-0 rounded-full",
+                      isColorKey(card.color) ? SOLID[card.color] : "bg-primary",
+                    )}
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-foreground">
+                      {card.name}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      {card.owner_id && memberById.get(card.owner_id)
+                        ? `${personName(memberById.get(card.owner_id))} · `
+                        : ""}
+                      Vira dia {card.closing_day} · paga dia {card.due_day}
+                      {card.credit_limit
+                        ? ` · limite ${formatCurrency(Number(card.credit_limit))}`
+                        : ""}
+                    </p>
+                  </div>
                 </div>
                 {confirmDeleteId === card.id ? (
                   <div className="flex shrink-0 items-center gap-1">
@@ -687,6 +708,25 @@ function ManageCardsDialog({
               </ToggleGroup>
             </div>
           )}
+          <div className="space-y-1">
+            <Label className="text-xs">Cor da etiqueta</Label>
+            <div className="flex flex-wrap items-center gap-3">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
+                  cardTone(colorInput),
+                )}
+              >
+                <CreditCardIcon className="h-3 w-3" />
+                {name.trim() || "Cartão"}
+              </span>
+              <ColorPicker
+                aria-label="Cor da etiqueta do cartão"
+                value={colorInput}
+                onChange={setColorInput}
+              />
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label htmlFor="card-closing" className="text-xs">
