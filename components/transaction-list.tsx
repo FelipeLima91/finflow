@@ -11,11 +11,14 @@ import { exportTransactionsCsv } from "@/lib/period";
 import { cn, parseLocalDate } from "@/lib/utils";
 import { CreditCard, Transaction } from "@/types";
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   Download,
   Pencil,
   Repeat,
   Search,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -25,6 +28,19 @@ import { TransactionTable } from "./transactions/transaction-table";
 import { SegmentedControl } from "@/components/ui/toggle-group";
 import { Hint } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface TransactionListProps {
   transacoes: Transaction[];
@@ -42,6 +58,14 @@ interface TransactionListProps {
 }
 
 type TypeFilter = "all" | "expense" | "income";
+type SortField = "date" | "amount" | "description";
+type SortDir = "asc" | "desc";
+
+const SORT_LABELS: Record<SortField, string> = {
+  date: "Data",
+  amount: "Valor",
+  description: "Descrição",
+};
 
 export function TransactionList({
   transacoes,
@@ -59,7 +83,18 @@ export function TransactionList({
   const [isEditingModal, setIsEditingModal] = useState(false);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [category, setCategory] = useState<string>("all");
+  const [minAmount, setMinAmount] = useState("");
+  const [maxAmount, setMaxAmount] = useState("");
+  const [sortBy, setSortBy] = useState<SortField>("date");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [modalSearch, setModalSearch] = useState("");
+
+  // Categorias realmente presentes nos lançamentos, para o seletor de filtro.
+  const categories = useMemo(() => {
+    const set = new Set(transacoes.map((t) => t.category).filter(Boolean));
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [transacoes]);
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
 
@@ -67,8 +102,17 @@ export function TransactionList({
 
   const filteredTransactions = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return transacoes.filter((t) => {
+    const min = minAmount.trim() === "" ? null : Number(minAmount.replace(",", "."));
+    const max = maxAmount.trim() === "" ? null : Number(maxAmount.replace(",", "."));
+
+    const result = transacoes.filter((t) => {
       if (typeFilter !== "all" && t.type !== typeFilter) return false;
+      if (category !== "all" && t.category !== category) return false;
+
+      const valor = Number(t.amount);
+      if (min !== null && !Number.isNaN(min) && valor < min) return false;
+      if (max !== null && !Number.isNaN(max) && valor > max) return false;
+
       if (!query) return true;
       return (
         t.description.toLowerCase().includes(query) ||
@@ -76,7 +120,20 @@ export function TransactionList({
         (t.author?.display_name?.toLowerCase().includes(query) ?? false)
       );
     });
-  }, [transacoes, search, typeFilter]);
+
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...result].sort((a, b) => {
+      let cmp = 0;
+      if (sortBy === "amount") {
+        cmp = Number(a.amount) - Number(b.amount);
+      } else if (sortBy === "description") {
+        cmp = a.description.localeCompare(b.description, "pt-BR");
+      } else {
+        cmp = parseLocalDate(a.date).getTime() - parseLocalDate(b.date).getTime();
+      }
+      return cmp * dir;
+    });
+  }, [transacoes, search, typeFilter, category, minAmount, maxAmount, sortBy, sortDir]);
 
   const groupedTransactions = useMemo(() => {
     const query = modalSearch.trim().toLowerCase();
@@ -107,10 +164,37 @@ export function TransactionList({
     return groups;
   }, [transacoes, modalSearch]);
 
-  const displayedTransactions = limit
-    ? filteredTransactions.slice(0, limit)
-    : filteredTransactions;
-  const showViewAll = limit && transacoes.length > limit;
+  const hasActiveFilters =
+    search.trim().length > 0 ||
+    typeFilter !== "all" ||
+    category !== "all" ||
+    minAmount.trim() !== "" ||
+    maxAmount.trim() !== "" ||
+    sortBy !== "date" ||
+    sortDir !== "desc";
+
+  // Filtros "extras" (além da busca e do tipo, que têm controle próprio na barra).
+  const extraFilterCount =
+    (category !== "all" ? 1 : 0) +
+    (minAmount.trim() !== "" || maxAmount.trim() !== "" ? 1 : 0);
+
+  // Sem filtros: mantém o resumo (limit) + "Ver todas". Com qualquer filtro/ordenação
+  // ativo, mostra todos os resultados correspondentes e esconde o "Ver todas".
+  const displayedTransactions =
+    hasActiveFilters || !limit
+      ? filteredTransactions
+      : filteredTransactions.slice(0, limit);
+  const showViewAll = !hasActiveFilters && limit && transacoes.length > limit;
+
+  const resetFilters = () => {
+    setSearch("");
+    setTypeFilter("all");
+    setCategory("all");
+    setMinAmount("");
+    setMaxAmount("");
+    setSortBy("date");
+    setSortDir("desc");
+  };
 
   const openEditModal = (t: Transaction) => {
     setEditingTransaction(t);
@@ -131,8 +215,6 @@ export function TransactionList({
       setDeleteId(null);
     }
   };
-
-  const hasActiveFilters = search.trim().length > 0 || typeFilter !== "all";
 
   return (
     <div className={cn("min-w-0 flex flex-col h-full", fill && "min-h-0")}>
@@ -228,17 +310,129 @@ export function TransactionList({
             )}
           </div>
 
-          <SegmentedControl
-            aria-label="Filtrar por tipo"
-            value={typeFilter}
-            onValueChange={setTypeFilter}
-            className="shrink-0"
-            options={[
-              { value: "all", label: "Todas" },
-              { value: "expense", label: "Saídas" },
-              { value: "income", label: "Entradas" },
-            ]}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              aria-label="Filtrar por tipo"
+              value={typeFilter}
+              onValueChange={setTypeFilter}
+              className="shrink-0"
+              options={[
+                { value: "all", label: "Todas" },
+                { value: "expense", label: "Saídas" },
+                { value: "income", label: "Entradas" },
+              ]}
+            />
+
+            {/* Ordenação */}
+            <div className="flex items-center gap-1">
+              <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortField)}>
+                <SelectTrigger size="sm" className="h-8 w-[112px] text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(SORT_LABELS) as SortField[]).map((f) => (
+                    <SelectItem key={f} value={f} className="text-xs">
+                      {SORT_LABELS[f]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Hint label={sortDir === "desc" ? "Maior → menor" : "Menor → maior"}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="h-8 w-8"
+                  aria-label="Inverter ordem"
+                  onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
+                >
+                  {sortDir === "desc" ? (
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </Hint>
+            </div>
+
+            {/* Filtros avançados: categoria + faixa de valor */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Filtros</span>
+                  {extraFilterCount > 0 && (
+                    <Badge size="xs" className="font-bold">
+                      {extraFilterCount}
+                    </Badge>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-72 space-y-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Categoria</Label>
+                  <Select value={category} onValueChange={setCategory}>
+                    <SelectTrigger size="sm" className="w-full text-xs">
+                      <SelectValue placeholder="Todas as categorias" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all" className="text-xs">
+                        Todas as categorias
+                      </SelectItem>
+                      {categories.map((c) => (
+                        <SelectItem key={c} value={c} className="text-xs">
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">
+                    Faixa de valor (R$)
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min={0}
+                      inputMode="decimal"
+                      placeholder="Mín"
+                      value={minAmount}
+                      onChange={(e) => setMinAmount(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                    <span className="text-muted-foreground">–</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      inputMode="decimal"
+                      placeholder="Máx"
+                      value={maxAmount}
+                      onChange={(e) => setMaxAmount(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={resetFilters}
+                  disabled={!hasActiveFilters}
+                  className="h-8 w-full text-xs text-muted-foreground"
+                >
+                  <X className="mr-1.5 h-3.5 w-3.5" /> Limpar filtros
+                </Button>
+              </PopoverContent>
+            </Popover>
+          </div>
         </div>
       )}
 
